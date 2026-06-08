@@ -246,12 +246,7 @@ struct HomeView: View {
             TypewriterText(
                 greeting,
                 font: BeagleFont.largeTitle.font,
-                foregroundStyle: AnyShapeStyle(
-                    LinearGradient(
-                        colors: circadianGradientColors,
-                        startPoint: .leading, endPoint: .trailing
-                    )
-                ),
+                foregroundStyle: AnyShapeStyle(BeagleTheme.accent),
                 speed: 24
             )
             .opacity(hasAppeared ? 1 : 0)
@@ -260,7 +255,7 @@ struct HomeView: View {
 
             Text(contextLine)
                 .font(BeagleFont.body.font)
-                .foregroundStyle(BeagleTheme.textSecondary)
+                .foregroundStyle(Color.primary.opacity(0.72))
                 .lineSpacing(3)
                 .opacity(hasAppeared ? 1 : 0)
                 .offset(y: hasAppeared ? 0 : 8)
