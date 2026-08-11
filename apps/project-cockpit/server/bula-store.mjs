@@ -75,3 +75,32 @@ export function carimbo(base) {
   if (!base) return null;
   return perguntar(base.caminho, "carimbo");
 }
+
+// PORTAO DE INTENCAO CLINICA
+//
+// Isto ja aconteceu de verdade: "cara eu to muito cansado hoje" trouxe trechos
+// de HIV e tuberculose no caminho offline. A conversa dele com o companion —
+// plantao, cansaco, perder um paciente — nao pode ser contaminada por bula so
+// porque uma palavra bateu por acaso. Consultar a base clinica so faz sentido
+// quando a pergunta tem cheiro de pergunta clinica.
+//
+// A MESMA expressao do app (ConversationStore.swift, constante
+// `intencaoClinica`). Copiada de proposito: se os dois portoes divergirem, a
+// mesma pergunta consulta bula com rede (aqui, servidor) e nao consulta sem
+// rede (app, offline) — ou vice-versa. E exatamente a inconsistencia que este
+// desenho existe para matar. O preco da duplicacao e o teste de identidade em
+// bula-store.test.mjs: sem ele, as duas expressoes divergem em silencio.
+export const INTENCAO_CLINICA_FONTE =
+  "\\b(dose|doses|posologia|dosagem|mg|mcg|ampola|comprimido|esquema|" +
+  "tratamento|tratar|profilaxia|conduta|protocolo|ajuste|diluic|infus|" +
+  "prescrev|prescric|receit|administr|via oral|intraveno|antibiotic|" +
+  "quanto de|quantas|posso dar|pode dar)";
+const INTENCAO_CLINICA = new RegExp(INTENCAO_CLINICA_FONTE, "i");
+
+/** true se a pergunta parece clinica (deve consultar a base antes de montar o
+ *  prompt); false para conversa intima — cansaco, perda, plantao, quem-e-quem
+ *  — que deve seguir o caminho de hoje, intocada. */
+export function pareceClinica(pergunta) {
+  return INTENCAO_CLINICA.test(pergunta || "");
+}
+

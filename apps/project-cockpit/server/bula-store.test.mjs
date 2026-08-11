@@ -1,7 +1,9 @@
 // apps/project-cockpit/server/bula-store.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { abrirBase, consulta, consultaPCDT, carimbo } from "./bula-store.mjs";
+import { readFileSync } from "node:fs";
+import { abrirBase, consulta, consultaPCDT, carimbo, pareceClinica, INTENCAO_CLINICA_FONTE }
+  from "./bula-store.mjs";
 
 // SKIP SO QUANDO NAO HA BASE DECLARADA.
 //
@@ -19,6 +21,29 @@ if (BASE && !base) {
     `teste clinico nao pode passar em silencio`);
 }
 const semBase = !BASE;
+
+// Caminho do ConversationStore.swift a partir de apps/project-cockpit/server/:
+// sobe 2 niveis ate a raiz do worktree, entra em beagle-ios/. CONVERSATION_STORE
+// no ambiente sobrescreve — necessario quando o teste roda fora do worktree
+// completo (ex.: dentro do pod, sem o checkout do app).
+function caminhoConversationStore() {
+  return process.env.CONVERSATION_STORE ||
+    new URL("../../../beagle-ios/BeagleSuite/Sources/BeagleCore/ConversationStore.swift",
+      import.meta.url).pathname;
+}
+
+// So pula por INACESSIBILIDADE (arquivo nao existe onde rodamos, ex.: pod sem
+// o checkout do app) — nunca por o conteudo nao bater, que e o proprio ponto
+// do teste. Ver nota no Passo 4 do brief da Task 4.
+function acessoAoSwift() {
+  try {
+    readFileSync(caminhoConversationStore(), "utf8");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 
 // ---- os que impedem entregar a bula ERRADA ----
 //
@@ -118,6 +143,70 @@ test("carimbo tem os quatro campos", { skip: semBase }, () => {
 
 test("base inexistente devolve null, nao lanca", () => {
   assert.equal(abrirBase("/caminho/que/nao/existe.sqlite"), null);
+});
+
+// ---- pareceClinica: o portao que decide quando consultar a base ----
+//
+// Isto ja aconteceu de verdade: "cara eu to muito cansado hoje" trouxe trechos
+// de HIV e tuberculose no caminho offline. A conversa dele com o companion nao
+// pode ser contaminada por bula. NEGATIVO primeiro: o custo de um falso
+// positivo aqui e maior que o de um falso negativo — perder uma consulta
+// clinica legitima e recuperavel (a resposta so fica sem numero verificado);
+// contaminar uma conversa intima com trecho de bula, nao.
+
+test("conversa intima NAO dispara consulta clinica", () => {
+  for (const q of ["cara eu to muito cansado hoje",
+                   "acabei de perder um paciente e to sozinho no corredor",
+                   "quem sou eu pra voce",
+                   "nao aguento mais esse plantao"]) {
+    assert.equal(pareceClinica(q), false, `disparou em: ${q}`);
+  }
+});
+
+test("pergunta clinica dispara", () => {
+  for (const q of ["dose de enoxaparina em ClCr 30",
+                   "posologia da vancomicina",
+                   "quanto de dipirona posso dar",
+                   "qual o ajuste renal do meropenem"]) {
+    assert.equal(pareceClinica(q), true, `nao disparou em: ${q}`);
+  }
+});
+
+// A duplicacao e deliberada: o app precisa do portao offline, e buscar a
+// regra do servidor a faria sumir justamente quando nao ha rede. O preco da
+// duplicacao e ESTE teste — sem ele, as duas versoes divergem em silencio e
+// a mesma pergunta consulta bula com rede e nao consulta sem.
+// O Swift escreve o padrao como VARIAS strings literais concatenadas por `+`,
+// uma por linha (formatacao do swift-format). Um split ingenuo por "|" pega
+// tambem a aspa/quebra-de-linha/`+`/aspa que sobra na fronteira entre linhas —
+// primeira rodada desta extracao caiu nisso: "tratamento" saia como
+// `"\n + "tratamento`, e o teste reprovava por sujeira de formatacao, nao por
+// divergencia real. O conserto e reconstruir a string Swift de verdade:
+// concatenar os literais entre aspas, exatamente como o compilador Swift
+// concatenaria com `+`, ANTES de procurar o grupo entre parenteses.
+function reconstroiStringSwift(bloco) {
+  const literais = [...bloco.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
+  return literais.join("");
+}
+
+test("a regex do servidor e a do app sao IDENTICAS", { skip: !acessoAoSwift() }, () => {
+  const swift = readFileSync(caminhoConversationStore(), "utf8");
+  // Janela generosa apos o nome da constante: cobre a declaracao inteira
+  // (pattern + options) sem depender de quantas linhas o formatador usou.
+  const bloco = swift.split("intencaoClinica")[1]?.slice(0, 2000) ?? "";
+  const padraoSwift = reconstroiStringSwift(bloco);
+  // Extrai os termos entre parenteses do padrao reconstruido, separados por |
+  const termosSwift = new Set(
+    (padraoSwift.match(/\\b\(([^)]+)\)/)?.[1] ?? "").split("|").map((t) => t.trim()).filter(Boolean));
+  const termosJS = new Set(
+    (INTENCAO_CLINICA_FONTE.match(/\\b\(([^)]+)\)/)?.[1] ?? "").split("|").map((t) => t.trim()).filter(Boolean));
+  assert.ok(termosSwift.size > 10,
+    `nao consegui ler os termos do Swift em ${caminhoConversationStore()} ` +
+    `(constante 'intencaoClinica' nao encontrada nesse arquivo, ou o formato mudou)`);
+  const soNoSwift = [...termosSwift].filter((t) => !termosJS.has(t));
+  const soNoJS = [...termosJS].filter((t) => !termosSwift.has(t));
+  assert.deepEqual([soNoSwift, soNoJS], [[], []],
+    `portoes divergiram — so no Swift: ${soNoSwift}; so no JS: ${soNoJS}`);
 });
 
 // ---- consultaPCDT: nunca lanca, sempre devolve array ----
