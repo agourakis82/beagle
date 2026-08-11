@@ -21,10 +21,31 @@ if (BASE && !base) {
 const semBase = !BASE;
 
 // ---- os que impedem entregar a bula ERRADA ----
+//
+// Rodada 1 de revisao: a guarda estrita comparava sempre contra `generico`
+// (ingles), mesmo quando o casamento veio por `nome_pt` (portugues) — 56 de
+// 211 farmacos do formulario (26,5%) devolviam null para uma pergunta
+// correta. O conserto aplica a guarda contra o campo que DE FATO casou. O
+// rigor continua o mesmo: aciclovir/ganciclovir divergem tanto em ingles
+// quanto em portugues, entao a recusa continua valendo — so que agora medida
+// no campo certo, e sem descartar farmacos legitimos por engano.
 
-test("aciclovir NAO casa com ganciclovir", { skip: semBase }, () => {
+test("aciclovir NAO casa com ganciclovir, e agora traz a bula certa (nome_pt)", { skip: semBase }, () => {
   const r = consulta(base, "dose de aciclovir endovenoso");
-  if (r) assert.ok(!/ganciclovir/i.test(r.generico), `casou errado: ${r.generico}`);
+  assert.ok(r, "aciclovir deveria casar via nome_pt e nao trouxe nada — regressao da guarda");
+  assert.match(r.generico, /^acyclovir/i);
+  assert.ok(!/ganciclovir/i.test(r.generico), `casou errado: ${r.generico}`);
+});
+
+test("noradrenalina NAO traz adrenalina, nem o contrario", { skip: semBase }, () => {
+  const nora = consulta(base, "dose de noradrenalina");
+  const adre = consulta(base, "dose de adrenalina");
+  assert.ok(nora, "noradrenalina nao casou");
+  assert.ok(adre, "adrenalina nao casou");
+  assert.match(nora.generico, /norepinephrine/i, `noradrenalina trouxe: ${nora.generico}`);
+  assert.ok(!/norepinephrine/i.test(adre.generico), `adrenalina trouxe noradrenalina: ${adre.generico}`);
+  assert.match(adre.generico, /^epinephrine/i, `adrenalina trouxe: ${adre.generico}`);
+  assert.ok(!/^epinephrine/i.test(nora.generico), `noradrenalina trouxe adrenalina: ${nora.generico}`);
 });
 
 test("metformina nao traz a associacao com sitagliptina", { skip: semBase }, () => {
@@ -44,6 +65,18 @@ test("enoxaparina devolve trecho com citacao", { skip: semBase }, () => {
   assert.match(r.generico, /enoxaparin/i);
   assert.ok(r.citacao.length > 10, "citacao vazia");
   assert.ok(r.texto.length > 50, "texto curto demais");
+});
+
+test("fenitoina, cefalexina e paracetamol agora casam (a guarda antiga devolvia null)", { skip: semBase }, () => {
+  const fen = consulta(base, "dose de fenitoina");
+  const cef = consulta(base, "dose de cefalexina");
+  const par = consulta(base, "dose de paracetamol");
+  assert.ok(fen, "fenitoina nao casou");
+  assert.match(fen.generico, /phenytoin/i);
+  assert.ok(cef, "cefalexina nao casou");
+  assert.match(cef.generico, /cephalexin/i);
+  assert.ok(par, "paracetamol nao casou");
+  assert.match(par.generico, /acetaminophen/i);
 });
 
 test("carimbo tem os quatro campos", { skip: semBase }, () => {

@@ -62,8 +62,19 @@ def op_abrir(db):
 
 def op_consulta(db, pergunta):
     for palavra in termos_de(pergunta):
+        # O SQL casa contra generico OU nome_pt (dois idiomas, uma linha). O
+        # `casou_por` diz qual dos dois campos de fato bateu o prefixo -- e a
+        # guarda estrita abaixo tem que ser aplicada NELE, nao sempre em
+        # `generico`. Achado da revisao (rodada 1): quando a linha so batia
+        # via nome_pt (ex.: "fenitoina" bate em nome_pt, mas o generico
+        # gravado e "phenytoin sodium", com prefixo diferente), a guarda
+        # antiga comparava sempre contra generico e descartava a linha em
+        # silencio -- 56 de 211 farmacos do formulario (26,5%) devolviam null
+        # para uma pergunta correta em portugues. Ver task-3-report.md.
         linha = db.execute(
-            """SELECT f.id, f.nome_pt, f.generico, f.citacao
+            """SELECT f.id, f.nome_pt, f.generico, f.citacao,
+                      CASE WHEN lower(f.generico) LIKE ?1 THEN 'generico'
+                           ELSE 'nome_pt' END AS casou_por
                  FROM farmaco f
                 WHERE lower(f.generico) LIKE ?1 OR lower(f.nome_pt) LIKE ?1
                 ORDER BY length(f.generico) ASC
@@ -72,17 +83,18 @@ def op_consulta(db, pergunta):
         ).fetchone()
         if not linha:
             continue
-        fid, nome_pt, generico, citacao = linha
-        # CASAMENTO ESTRITO: o generico do produto tem que COMECAR pelo termo
+        fid, nome_pt, generico, citacao, casou_por = linha
+        # CASAMENTO ESTRITO: o campo que casou tem que COMECAR pelo termo
         # buscado. Similaridade solta ja fez aciclovir casar com GANCICLOVIR e
         # metformina trazer a associacao com sitagliptina -- entregar a bula
-        # errada e pior que nao entregar nenhuma. Nao relaxar esta regra, mesmo
-        # que ela deixe passar em branco algum farmaco cujo nome generico esteja
-        # em ingles na base (ex.: "aciclovir" casa via nome_pt, mas o generico
-        # gravado e "acyclovir" -- o prefixo nao bate e a consulta devolve null
-        # em vez de arriscar). Ver task-3-report.md.
-        g = normalizar(generico)
-        if not g.startswith(palavra[:4]):
+        # errada e pior que nao entregar nenhuma. O rigor continua identico,
+        # so passa a ser medido no campo certo: se casou por nome_pt, o
+        # prefixo tem que bater em nome_pt (ex.: "aciclovir" continua sem
+        # bater em "ganciclovir" -- os nomes em portugues tambem divergem);
+        # se casou por generico, continua batendo em generico como antes. Nao
+        # relaxa a regra, so corrige contra qual campo ela e medida.
+        campo_casado = generico if casou_por == "generico" else nome_pt
+        if not normalizar(campo_casado).startswith(palavra[:4]):
             continue
         secoes = db.execute(
             "SELECT titulo, texto FROM secao WHERE farmaco_id = ? ORDER BY id LIMIT 4",
