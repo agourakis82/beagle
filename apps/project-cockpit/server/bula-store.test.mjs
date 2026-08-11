@@ -57,6 +57,37 @@ test("farmaco ausente devolve null, nunca aproximacao", { skip: semBase }, () =>
   assert.equal(consulta(base, "dose de xisplogrina zeta"), null);
 });
 
+// Rodada 2 de revisao (Critico): `consulta("insulina nph")` devolvia a bula
+// de INSULINA REGULAR -- nao null, a bula ERRADA, com confianca. Causa:
+// "nph" tem menos de 4 letras e era descartado por `termos_de`; so sobrava
+// "insulina", que casa com regular/glargina/lispro, e o desempate por
+// `ORDER BY length(generico) ASC` escolhia arbitrariamente o de nome mais
+// curto. Insulina regular (acao rapida) e NPH (acao intermediaria) tem
+// perfil de acao diferente — trocar uma pela outra erra a hora e a duracao
+// da dose. A base de teste nao tem NENHUMA linha de insulina NPH (um dos 6
+// farmacos do formulario sem label FDA utilizavel, ver task-2-report.md),
+// entao a resposta CORRETA para "insulina nph" e null — nunca outra
+// insulina.
+test("insulina nph NAO devolve insulina regular (nem nenhuma outra) — ambiguidade vira null", { skip: semBase }, () => {
+  const r = consulta(base, "dose de insulina nph");
+  if (r) assert.ok(!/^insulin human$/i.test(r.generico), `entregou a bula errada: ${r.generico}`);
+});
+
+test("insulina regular continua achando a regular", { skip: semBase }, () => {
+  const r = consulta(base, "dose de insulina regular");
+  assert.ok(r, "insulina regular nao casou");
+  assert.match(r.generico, /^insulin human$/i, `trouxe: ${r.generico}`);
+});
+
+test("cloreto de potassio NAO traz cloreto de sodio, nem o contrario", { skip: semBase }, () => {
+  const k = consulta(base, "dose de cloreto de potassio");
+  const na = consulta(base, "dose de cloreto de sodio");
+  assert.ok(k, "cloreto de potassio nao casou");
+  assert.ok(na, "cloreto de sodio nao casou");
+  assert.match(k.generico, /^potassium chloride$/i, `potassio trouxe: ${k.generico}`);
+  assert.match(na.generico, /^sodium chloride$/i, `sodio trouxe: ${na.generico}`);
+});
+
 // ---- os que provam que serve ----
 
 test("enoxaparina devolve trecho com citacao", { skip: semBase }, () => {
