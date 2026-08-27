@@ -58,6 +58,7 @@ pub mod config;
 pub mod context;
 pub mod error;
 pub mod identity;
+pub mod lane;
 pub mod memory;
 pub mod orchestrator;
 pub mod workflow;
@@ -71,6 +72,10 @@ pub use config::ExocortexConfig;
 pub use context::{ContextAdaptations, ContextManager, ContextManagerConfig, SituationalContext};
 pub use error::{ExocortexError, ExocortexResult};
 pub use identity::{ExpertiseLevel, IdentitySystem, PersistenceMode, UserPreferences, UserProfile};
+pub use lane::{
+    on_event, resume, step, LaneEffect, LaneError, LaneEvent, LaneJournal, LaneSnapshot, LaneState,
+    LaneTransition,
+};
 pub use memory::{
     EmotionalValence, EpisodicMemory, MemoryBridge, MemoryBridgeConfig, MemoryStats, SemanticMemory,
 };
