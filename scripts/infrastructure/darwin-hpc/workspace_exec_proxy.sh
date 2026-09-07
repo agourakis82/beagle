@@ -139,7 +139,7 @@ if [[ -n "${SERVICE}" ]]; then
     if [[ -f "${PF_PID_FILE}" ]]; then
       EXISTING_PID="$(cat "${PF_PID_FILE}")"
       if [[ -n "${EXISTING_PID}" ]] && kill -0 "${EXISTING_PID}" >/dev/null 2>&1; then
-        exec nc 127.0.0.1 "${LOCAL_PORT}"
+        exec nc -q 0 127.0.0.1 "${LOCAL_PORT}"
       fi
     fi
 
@@ -161,7 +161,7 @@ if [[ -n "${SERVICE}" ]]; then
   if [[ -f "${PF_PID_FILE}" ]]; then
     EXISTING_PID="$(cat "${PF_PID_FILE}")"
     if [[ -n "${EXISTING_PID}" ]] && kill -0 "${EXISTING_PID}" >/dev/null 2>&1 && port_ready; then
-      exec nc 127.0.0.1 "${LOCAL_PORT}"
+      exec nc -q 0 127.0.0.1 "${LOCAL_PORT}"
     fi
     kill "${EXISTING_PID:-}" >/dev/null 2>&1 || true
     rm -f "${PF_PID_FILE}"
@@ -175,7 +175,7 @@ if [[ -n "${SERVICE}" ]]; then
 
   for _ in $(seq 1 30); do
     if grep -q "Forwarding from" "${PF_LOG_FILE}" 2>/dev/null && port_ready; then
-      exec nc 127.0.0.1 "${LOCAL_PORT}"
+      exec nc -q 0 127.0.0.1 "${LOCAL_PORT}"
     fi
     if ! kill -0 "${PF_PID}" >/dev/null 2>&1; then
       echo "[FAIL] managed port-forward exited before attach became ready" >&2
