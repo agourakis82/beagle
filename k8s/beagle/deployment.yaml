@@ -25,7 +25,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: core-server
-          image: 192.168.3.207:5003/beagle-core-exocortex:reconcile-81190b48
+          image: 192.168.3.207:5003/beagle-core-exocortex@sha256:9a7628f6d95ac51ef50c93232e3e9cb45fdf68a7c001eb5f7d9ef0df35a9842f
           imagePullPolicy: Always
           ports:
             - name: http
