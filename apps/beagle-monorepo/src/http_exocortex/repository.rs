@@ -4017,6 +4017,26 @@ impl ExocortexRepository {
             return Ok(Vec::new());
         }
         let file = File::open(path)?;
+        // Finite recent reads must not deserialize the full historical log.
+        // Keep full scans for callers that explicitly request every record.
+        if limit != usize::MAX {
+            return Ok(super::recent_lines::read_recent(
+                &mut { file },
+                limit,
+                |line, offset| match serde_json::from_str::<T>(line) {
+                    Ok(value) => Some(value),
+                    Err(err) => {
+                        tracing::warn!(
+                            file = %file_name,
+                            byte_offset = offset,
+                            error = %err,
+                            "read_recent_jsonl: skipping malformed JSONL line"
+                        );
+                        None
+                    }
+                },
+            )?);
+        }
         let reader = BufReader::new(file);
         let mut values = Vec::new();
         for (idx, line) in reader.lines().enumerate() {

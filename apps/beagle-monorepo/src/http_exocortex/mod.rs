@@ -41,6 +41,7 @@ mod mind_palace;
 mod moshi;
 mod orchestration;
 mod paths;
+mod recent_lines;
 mod repository;
 mod routes;
 mod sounio;
