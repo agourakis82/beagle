@@ -585,11 +585,25 @@ export function defineTools(client: BeagleClient): McpTool[] {
         ...sounioInferenceTools(),
     ].map(applyPolicy);
 
+    // Tools whose backend is decommissioned can be withdrawn per deployment
+    // (MCP_DISABLED_TOOLS=a,b,c) so clients stop calling dead endpoints.
+    const disabled = disabledToolNames();
+    const enabled = tools.filter((tool) => !disabled.has(tool.name));
+
     const surface = toolSurface();
     if (surface === "review_safe") {
-        return tools.filter((tool) => REVIEW_SAFE_TOOL_NAMES.has(tool.name));
+        return enabled.filter((tool) => REVIEW_SAFE_TOOL_NAMES.has(tool.name));
     }
-    return tools;
+    return enabled;
+}
+
+export function disabledToolNames(): Set<string> {
+    return new Set(
+        (process.env.MCP_DISABLED_TOOLS ?? "")
+            .split(",")
+            .map((name) => name.trim())
+            .filter(Boolean),
+    );
 }
 
 export function toolSurface(): McpToolSurface {
