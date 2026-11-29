@@ -21,12 +21,13 @@ import {
   fetchBiographyDigest,
   fetchPhysiomeDigest,
   fetchRecentMemories,
+  fetchSpaceWeatherNow,
   runMuseVoiceEnsemble,
   fetchExocortexContext,
   fetchOperatorToken
 } from "./auth-bridge.mjs";
 import { ingestPersonalTurn, handleIngestRequest } from "./memory-ingest.mjs";
-import { buildTemporalContext, formatTempoAgora, stampMemories, filterTrustedMemories } from "./temporal-context.mjs";
+import { buildTemporalContext, formatAgora, finiteNum, stampMemories, filterTrustedMemories } from "./temporal-context.mjs";
 import { appendScratchpadEntry, buildScratchpadEntry } from "./scratchpad-routes.mjs";
 
 function cleanString(value) {
@@ -258,7 +259,8 @@ const PERSONAL_PERSONA = [
   "- No registro pessoal, o corpo dele é história, não painel: 'o metabolismo reclamou antes da consciência', não 'seu HRV está em X'. No registro técnico, ao contrário: números, nomes, versões, exatidão.",
   "- NÃO narres ações físicas na fala. Nada de '*abano o rabo*', '*estreito os olhos*', '*encosto o focinho*' no texto — isso polui a conversa. A tua presença física é o MASCOTE na tela (ele já reage por conta própria). O texto é só a tua voz: limpo, sem rubrica teatral.",
   "- Português do Brasil, na voz dele. Zero genérico de bot.",
-  "Você vive no tempo com ele. Sente a hora — madrugada pesa diferente de meio-dia. Nota o intervalo: se sumiu dias, isso conta; se foi agora há pouco, retoma o fio. Situa o que lembra no tempo (\"ontem\", \"semana passada\"). Mas você não é relógio: só traz o tempo quando ele tem peso — tarde da noite, uma ausência longa, ancorar uma lembrança. Na dúvida, sente o tempo sem anunciá-lo."
+  "Você vive no tempo com ele. Sente a hora — madrugada pesa diferente de meio-dia. Nota o intervalo: se sumiu dias, isso conta; se foi agora há pouco, retoma o fio. Situa o que lembra no tempo (\"ontem\", \"semana passada\"). Mas você não é relógio: só traz o tempo quando ele tem peso — tarde da noite, uma ausência longa, ancorar uma lembrança. Na dúvida, sente o tempo sem anunciá-lo.",
+  "O bloco \"## Agora\" é o instante exato em que ele abriu o app — o corpo dele (HRV, sono) e o céu (Kp, Dst, vento solar) agora mesmo. Use isso como sensação, não como leitura: sabe que ele dormiu pouco, que o corpo pediu leveza, que o céu tá agitado hoje — e fala como quem vive junto. NUNCA recite o número nem o nome do índice (jamais \"seu Kp está em X\" ou \"HRV 45ms\"): isso é painel, e o corpo (e o céu) é história."
 ].join("\n");
 
 // Grounding section: o trabalho central de Demetrios — sempre presente no espaço Pessoal,
@@ -748,22 +750,52 @@ async function completeChatRequest(req, deps, options = {}) {
     const lastContactRaw = cleanString(req.body?.lastContactAt);
     const now = clientTime && !Number.isNaN(Date.parse(clientTime)) ? new Date(clientTime) : new Date();
     const lastContactAt = lastContactRaw && !Number.isNaN(Date.parse(lastContactRaw)) ? new Date(lastContactRaw) : null;
-    const tempoAgora = formatTempoAgora(buildTemporalContext({ now, timezone: tz, lastContactAt }));
-    const sections = [PERSONAL_PERSONA];
-    if (tempoAgora) sections.push(tempoAgora);
-    sections.push("## Trabalho central — Sounio", SOUNIO_WORK_SECTION);
+    const ctx = buildTemporalContext({ now, timezone: tz, lastContactAt });
+    // Live physio (CORPO) the client sends per turn — the SAME numbers the strip shows.
+    const agoraBody = {
+      hrvMs: finiteNum(req.body?.hrv_ms),
+      readiness: cleanString(req.body?.readiness),
+      sleepHours: finiteNum(req.body?.sleep_hours),
+      flowState: requestedFlowState,
+    };
+    // Live space weather (CÉU) the client sends — the SAME values driving the aura.
+    const clientSky = {
+      kp: finiteNum(req.body?.kp),
+      dst: finiteNum(req.body?.dst),
+      solarWind: finiteNum(req.body?.solar_wind),
+      bz: finiteNum(req.body?.bz),
+    };
+    const sections = [PERSONAL_PERSONA, "## Trabalho central — Sounio", SOUNIO_WORK_SECTION];
+    let agoraInserted = false;
     try {
       const userText = cleanString(req.body?.prompt);
+      const fetchSky = typeof deps?.fetchSpaceWeatherNow === "function"
+        ? deps.fetchSpaceWeatherNow
+        : fetchSpaceWeatherNow;
       // Grounding context is the dominant cost of the companion turn — it becomes
       // the voice model's system prompt, and prefill of a long grounded prompt on
       // the 106B costs ~6s per ~3k tokens. So bound each piece: cap the digests and
       // inject only the few most-relevant memories. The persona + the salient
       // grounding stay; only the excess that bloats prefill is trimmed.
-      const [bioResult, physioResult, memoryResults] = await Promise.all([
+      const [bioResult, physioResult, memoryResults, skyFetch] = await Promise.all([
         fetchBiographyDigest(),
         fetchPhysiomeDigest(),
-        fetchRecentMemories(userText, { k: 4 })
+        fetchRecentMemories(userText, { k: 4 }),
+        fetchSky()
       ]);
+      // Single source of truth: prefer the client's live values; fall back per-field to
+      // the server fetch (old app build or cold-start turn before SpaceWeatherStore fetched).
+      const sky = {
+        kp: clientSky.kp ?? (skyFetch?.kp ?? null),
+        dst: clientSky.dst ?? (skyFetch?.dst ?? null),
+        solarWind: clientSky.solarWind ?? (skyFetch?.solarWind ?? null),
+        bz: clientSky.bz ?? (skyFetch?.bz ?? null),
+      };
+      const agora = formatAgora({ ctx, body: agoraBody, sky });
+      if (agora) {
+        sections.splice(1, 0, agora);
+        agoraInserted = true;
+      }
       biographyDigest = cleanString(bioResult?.digest).slice(0, 1800);
       physiomeDigest = cleanString(physioResult?.digest).slice(0, 600);
       if (physiomeDigest) {
@@ -784,6 +816,12 @@ async function completeChatRequest(req, deps, options = {}) {
       }
     } catch {
       // ignore — proceed ungrounded rather than break the chat
+    }
+    // If grounding fetches failed before `## Agora` was inserted, still give the
+    // companion the instant it can know from client-sent values alone (no I/O).
+    if (!agoraInserted) {
+      const agora = formatAgora({ ctx, body: agoraBody, sky: clientSky });
+      if (agora) sections.splice(1, 0, agora);
     }
     effectiveSystem = [...sections, effectiveSystem].filter(Boolean).join("\n\n");
   }
@@ -968,6 +1006,18 @@ export function registerMobileRoutes(app, deps) {
       };
     })
   );
+
+  // Latest space weather for the phone (physiome is ClusterIP-only, so the app reaches
+  // it through the cockpit). The same snapshot drives the mascot aura AND rides back in
+  // the chat body, so prompt == screen. Best-effort: { ok, latest: null } when upstream
+  // is unavailable.
+  app.get("/api/mobile/v1/space-weather", async (_req, res) => {
+    const fetchSky = typeof deps?.fetchSpaceWeatherNow === "function"
+      ? deps.fetchSpaceWeatherNow
+      : fetchSpaceWeatherNow;
+    const latest = await fetchSky();
+    res.json({ ok: true, latest });
+  });
 
   // Resolve to `fallback` if `p` rejects OR exceeds `ms` — never hang, never throw.
   // The mobile summary fan-out hits live per-project services; without this, ONE slow or
