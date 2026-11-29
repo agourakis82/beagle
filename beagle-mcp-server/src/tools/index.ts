@@ -1,3 +1,5 @@
+import { disabledToolNames } from "../tool-config.js";
+export { disabledToolNames } from "../tool-config.js";
 /**
  * MCP Tools Registry
  *
@@ -597,14 +599,6 @@ export function defineTools(client: BeagleClient): McpTool[] {
     return enabled;
 }
 
-export function disabledToolNames(): Set<string> {
-    return new Set(
-        (process.env.MCP_DISABLED_TOOLS ?? "")
-            .split(",")
-            .map((name) => name.trim())
-            .filter(Boolean),
-    );
-}
 
 export function toolSurface(): McpToolSurface {
     return process.env.MCP_TOOL_SURFACE === "review_safe" ? "review_safe" : "trusted_full";
