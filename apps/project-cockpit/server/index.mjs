@@ -10258,7 +10258,14 @@ app.param("slug", (req, res, next, slug) => {
 // Auth gate: skip health probes + OPTIONS; require token on everything else.
 app.use((req, res, next) => {
   const p = req.path;
-  if (p === "/livez" || p === "/healthz" || req.method === "OPTIONS") return next();
+  if (
+    p === "/livez" ||
+    p === "/healthz" ||
+    req.method === "OPTIONS" ||
+    (req.method === "GET" && p === "/api/physiome/space-weather/latest")
+  ) {
+    return next();
+  }
   if (!COCKPIT_AUTH_TOKEN) return next(); // no token configured = open (dev mode)
   const bearer = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
   const headerToken = req.headers["x-cockpit-token"] || "";
@@ -15008,6 +15015,36 @@ registerAuthBridgeRoutes(app);
     } catch (_) {}
     return null;
   }
+
+  // Public read-through for global NOAA SWPC space weather (Kp/Dst/F10.7/solar wind/Bz).
+  // BeagleClient.latestSpaceWeather() hits /api/physiome/space-weather/latest on the
+  // public gateway (beagle.chiuratto.ai → this cockpit); contains zero user data.
+  app.get("/api/physiome/space-weather/latest", async (_req, res) => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    try {
+      const upstream = await fetch(
+        `${PHYSIOME_INGEST_INTERNAL_URL}/api/physiome/space-weather/latest`,
+        {
+          method: "GET",
+          headers: { Accept: "application/json" },
+          signal: ctrl.signal,
+        }
+      );
+      const text = await upstream.text();
+      res
+        .status(upstream.status)
+        .set("Content-Type", upstream.headers.get("content-type") || "application/json")
+        .send(text);
+    } catch (err) {
+      res.status(503).json({
+        ok: false,
+        error: err.name === "AbortError" ? "physiome space-weather timeout (8s)" : err.message,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
 
   app.post("/api/physiome/*", async (req, res) => {
     // Validate the incoming operator token against the known beagle token so this
