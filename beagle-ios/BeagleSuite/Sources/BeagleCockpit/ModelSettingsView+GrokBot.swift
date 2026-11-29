@@ -371,9 +371,9 @@ private struct GrokBotSettingsCard: View {
         isTesting = false
         testSucceeded = result.ok
         if result.ok {
-            let statusStr = result.httpStatus.map { "HTTP \($0)" } ?? "OK"
-            let extra = result.responsePreview.isEmpty ? "" : " · \(result.responsePreview)"
-            testStatusMessage = "Conectado (\(statusStr)) à rotina '\(result.routineName)'\(extra)"
+            // A 2xx from Grok Bot only means the routine accepted the call and started a run.
+            let statusStr = result.httpStatus.map { "HTTP \($0)" } ?? "HTTP 2xx"
+            testStatusMessage = "Rotina '\(result.routineName)' aceitou o disparo (\(statusStr)). Confira o run no app do Grok Bot."
         } else {
             testStatusMessage = result.errorMessage ?? "Falha ao testar webhook."
         }
@@ -381,7 +381,7 @@ private struct GrokBotSettingsCard: View {
     }
 
     private func copyMCPAndSkillPrompt() {
-        let prompt = GrokBotCredentials.beagleMCPSetupPrompt(includeCockpitToken: false)
+        let prompt = GrokBotCredentials.beagleMCPSetupPrompt()
         #if os(iOS) || os(visionOS)
         UIPasteboard.general.string = prompt
         #elseif os(macOS)

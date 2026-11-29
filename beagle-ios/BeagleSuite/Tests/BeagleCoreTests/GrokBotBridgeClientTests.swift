@@ -22,7 +22,8 @@ private final class GrokBotStubProtocol: URLProtocol, @unchecked Sendable {
         recorded: [RecordedWebhookRequest]
     )>((StubResponse(statusCode: 200, body: Data(#"{"status":"accepted"}"#.utf8)), []))
 
-    static func reset(statusCode: Int = 200, bodyJSON: String = #"{"status":"accepted","run_id":"gb_01"}"#) {
+    // xAI documents no response body for routine webhooks — only the status code matters.
+    static func reset(statusCode: Int = 200, bodyJSON: String = "") {
         state.withLock {
             $0.nextResponse = StubResponse(statusCode: statusCode, body: Data(bodyJSON.utf8))
             $0.recorded = []
@@ -96,7 +97,7 @@ struct GrokBotBridgeClientTests {
 
     @Test("Dispatch autenticado envia Bearer header e payload JSON completo com Physiome e MCP")
     func dispatchSendsExpectedHeadersAndPayload() async throws {
-        GrokBotStubProtocol.reset(statusCode: 200, bodyJSON: #"{"status":"queued","job":"gb-77"}"#)
+        GrokBotStubProtocol.reset(statusCode: 200)
         let client = makeStubbedClient()
         let target = GrokBotRoutineTarget(
             id: "inbox",
@@ -136,7 +137,8 @@ struct GrokBotBridgeClientTests {
         #expect(result.httpStatus == 200)
         #expect(result.routineId == "inbox")
         #expect(result.routineName == "Triagem Diária")
-        #expect(result.responsePreview.contains("queued"))
+        let correlationId = try #require(result.correlationId)
+        #expect(correlationId.hasPrefix("beagle-grok-"))
 
         let recorded = GrokBotStubProtocol.state.withLock { $0.recorded }
         #expect(recorded.count == 1)
@@ -150,8 +152,14 @@ struct GrokBotBridgeClientTests {
         #expect(json["event"] as? String == "beagle_delegation")
         #expect(json["priority"] as? String == "high")
         #expect(json["project_slug"] as? String == "sounio")
-        #expect((json["beagle_mcp"] as? [String: Any])?["endpoint"] as? String == BeagleEndpoints.mcpEndpoint.absoluteString)
-        #expect((json["beagle_mcp"] as? [String: Any])?["source_surface"] as? String == "grok-bot")
+        #expect(json["correlation_id"] as? String == correlationId)
+        let mcp = try #require(json["beagle_mcp"] as? [String: Any])
+        #expect(mcp["endpoint"] as? String == BeagleEndpoints.mcpEndpoint.absoluteString)
+        let contract = try #require(mcp["return_contract"] as? [String: Any])
+        #expect(contract["tool"] as? String == "beagle_assisted_import_batch")
+        #expect(contract["source_platform"] as? String == "grok")
+        #expect(contract["source_surface"] as? String == "grok-bot")
+        #expect(contract["session_id"] as? String == correlationId)
         #expect((json["physiome"] as? [String: Any])?["hrv_ms"] as? Int == 74)
         #expect((json["space_weather"] as? [String: Any])?["kp"] as? Double == 5.3)
     }
@@ -174,6 +182,17 @@ struct GrokBotBridgeClientTests {
         #expect(!unauth.ok)
         #expect(unauth.httpStatus == 401)
         #expect(unauth.errorMessage?.contains("401") == true)
+        #expect(unauth.errorMessage?.contains("Bearer Key") == true)
+
+        GrokBotStubProtocol.reset(statusCode: 429, bodyJSON: #"{"error":"Automation run rate limit exceeded"}"#)
+        let limited = await client.dispatchToExplicitTarget(target, bearerKey: "key", task: "Rodar síntese")
+        #expect(!limited.ok)
+        #expect(limited.errorMessage?.contains("limite de execuções") == true)
+
+        GrokBotStubProtocol.reset(statusCode: 404)
+        let paused = await client.dispatchToExplicitTarget(target, bearerKey: "key", task: "Rodar síntese")
+        #expect(!paused.ok)
+        #expect(paused.errorMessage?.contains("não foi iniciado") == true)
 
         GrokBotStubProtocol.reset()
         let missingKey = await client.dispatchToExplicitTarget(
@@ -242,12 +261,41 @@ struct GrokBotBridgeClientTests {
         #expect(AppleDeviceToolsBridge.provenanceBadges(for: ["delegate_to_grok_bot"]) == ["Grok Bot"])
     }
 
-    @Test("Prompt de setup MCP para Grok Bot referencia conector oficial sem vazar segredo por padrão")
-    func mcpSetupPromptContainsOfficialEndpointsWithoutRawSecret() {
-        let prompt = GrokBotCredentials.beagleMCPSetupPrompt(includeCockpitToken: false)
+    @Test("Prompt de setup usa bearer dedicado e tools MCP reais, sem token do cockpit nem resposta HTTP impossível")
+    func mcpSetupPromptMatchesServerContract() {
+        let prompt = GrokBotCredentials.beagleMCPSetupPrompt()
         #expect(prompt.contains(BeagleEndpoints.mcpEndpoint.absoluteString))
-        #expect(prompt.contains("https://beagle.chiuratto.ai/api/mobile/v1/memory/assisted-import"))
-        #expect(prompt.contains("\"source_surface\": \"grok-bot\""))
-        #expect(prompt.contains("<SEU_X_COCKPIT_TOKEN>"))
+        #expect(prompt.contains("Authorization: Bearer <TOKEN_DO_GROK_BOT>"))
+        #expect(!prompt.contains("OAuth Client ID"))
+        #expect(prompt.contains("beagle_assisted_import_batch"))
+        #expect(prompt.contains("beagle_recall_answer"))
+        #expect(prompt.contains("source_platform: \"grok\""))
+        #expect(prompt.contains("session_id"))
+        #expect(prompt.contains("correlation_id"))
+        // Contracts that the server does not honor must not reappear.
+        #expect(!prompt.contains("x-cockpit-token"))
+        #expect(!prompt.contains("beagle_store_memory"))
+        #expect(!prompt.contains("responda HTTP 200"))
+    }
+
+    @Test("Resultado OK de delegação diz que o run só foi iniciado, não concluído")
+    func delegateToolReportsRunStartedNotFinished() async {
+        GrokBotStubProtocol.reset(statusCode: 200)
+        let primary = GrokBotRoutineTarget(
+            id: GrokBotRoutineTarget.primaryId,
+            name: "Rotina Principal",
+            webhookURLString: "https://api.grokbot.test/v1/routines/primary"
+        )
+        GrokBotCredentials.testRoutinesOverride = [(target: primary, bearerKey: "key-primary")]
+        defer { GrokBotCredentials.testRoutinesOverride = nil }
+
+        let output = await makeStubbedClient().execute(
+            name: "delegate_to_grok_bot",
+            args: ["task": "Montar plano da semana"],
+            projectSlug: nil
+        )
+        #expect(output.contains("iniciou"))
+        #expect(output.contains("ainda não terminou"))
+        #expect(output.contains("beagle-grok-"))
     }
 }

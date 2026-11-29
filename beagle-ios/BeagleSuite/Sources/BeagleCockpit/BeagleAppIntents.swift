@@ -455,9 +455,9 @@ struct DelegateToGrokBotIntent: AppIntent {
         )
 
         if result.ok {
-            let msg = "Tarefa enviada ao Grok Bot na rotina \(result.routineName)."
-            return .result(value: result.responsePreview.isEmpty ? msg : result.responsePreview,
-                           dialog: IntentDialog(stringLiteral: msg))
+            // 2xx = run started, not finished; the result arrives later in the Exocortex.
+            let msg = "Grok Bot iniciou a rotina \(result.routineName). O resultado chega depois no Beagle."
+            return .result(value: msg, dialog: IntentDialog(stringLiteral: msg))
         } else {
             let msg = result.errorMessage ?? "Não foi possível acionar o Grok Bot agora."
             return .result(value: msg, dialog: IntentDialog(stringLiteral: msg))
