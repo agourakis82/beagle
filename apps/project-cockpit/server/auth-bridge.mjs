@@ -697,10 +697,21 @@ async function proxyBeagleRequest(method, req) {
   }
 }
 
+// In-memory cache for the biography digest. It is "pinned" and changes slowly
+// (the user re-distills it occasionally), so re-fetching it on every companion
+// turn just adds a ~3s memory/query to the personal-chat latency for no benefit.
+// 5-minute TTL keeps it fresh enough without that cost on each message.
+let _bioDigestCache = { digest: "", at: 0 };
+const BIO_DIGEST_TTL_MS = 5 * 60 * 1000;
+
 // Fetch the latest pinned biography digest from beagle-core memory.
 // Used by the Personal space to ground the companion in who the user actually is.
 // Best-effort: returns { digest: "" } on any failure so chat is never blocked.
+// Caches a successful digest for BIO_DIGEST_TTL_MS to keep personal chat snappy.
 export async function fetchBiographyDigest({ timeoutMs = 8000 } = {}) {
+  if (_bioDigestCache.digest && Date.now() - _bioDigestCache.at < BIO_DIGEST_TTL_MS) {
+    return { digest: _bioDigestCache.digest, cached: true };
+  }
   const tokenResult = await fetchOperatorToken();
   if (tokenResult.error || !tokenResult.token) {
     return { digest: "", error: tokenResult.error || "beagle token unavailable" };
@@ -733,7 +744,9 @@ export async function fetchBiographyDigest({ timeoutMs = 8000 } = {}) {
     const sorted = highlights
       .filter((h) => cleanString(h?.snippet))
       .sort((a, b) => cleanString(b?.date).localeCompare(cleanString(a?.date)));
-    return { digest: cleanString(sorted[0]?.snippet) };
+    const digest = cleanString(sorted[0]?.snippet);
+    if (digest) _bioDigestCache = { digest, at: Date.now() };
+    return { digest };
   } catch (err) {
     return { digest: "", error: err.message };
   } finally {
@@ -815,6 +828,68 @@ export async function fetchRecentMemories(query, {
     return Array.isArray(j?.results) ? j.results : [];
   } catch {
     return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Latest space-weather snapshot (Kp/Dst/solar wind/Bz) from the physiome service.
+// Used as a FALLBACK when the chat body doesn't carry client-fetched values (old app
+// build). Best-effort → null on any failure so chat is never blocked. Cached ~20min
+// since Kp updates ~hourly and Dst ~hourly — no need to re-fetch per turn.
+// The physiome /api/physiome/space-weather/latest route is public (global NOAA data),
+// so no auth header is sent. baseUrl/fetchImpl are injectable for tests.
+const SPACE_WEATHER_TTL_MS = 20 * 60 * 1000;
+let spaceWeatherCache = null;
+let spaceWeatherCachedAt = 0;
+
+export function resetSpaceWeatherCacheForTests() {
+  spaceWeatherCache = null;
+  spaceWeatherCachedAt = 0;
+}
+
+export async function fetchSpaceWeatherNow({
+  baseUrl = process.env.PHYSIOME_URL || process.env.PROJECT_COCKPIT_PHYSIOME_INGEST_URL || "http://physiome-ingest.beagle.svc.cluster.local:8080",
+  timeoutMs = 6000,
+  fetchImpl = fetch,
+  useCache = true,
+} = {}) {
+  const now = Date.now();
+  if (useCache && spaceWeatherCache && (now - spaceWeatherCachedAt) < SPACE_WEATHER_TTL_MS) {
+    return spaceWeatherCache;
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(`${baseUrl.replace(/\/$/, "")}/api/physiome/space-weather/latest`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    const payload = await res.json();
+    const latest = payload?.latest;
+    if (!latest || typeof latest !== "object") return null;
+    // Number(null) is 0 (finite) — treat null/undefined/""/booleans as absent, not as 0.
+    const num = (v) => {
+      if (v === null || v === undefined || v === "" || typeof v === "boolean") return null;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    };
+    const sky = {
+      kp: num(latest.kp),
+      dst: num(latest.dst),
+      solarWind: num(latest.solar_wind_speed),
+      bz: num(latest.bz),
+      ts: cleanString(latest.ts) || null,
+    };
+    if (useCache) {
+      spaceWeatherCache = sky;
+      spaceWeatherCachedAt = now;
+    }
+    return sky;
+  } catch {
+    return null;
   } finally {
     clearTimeout(timer);
   }
@@ -1814,4 +1889,62 @@ export function registerAuthBridgeRoutes(app) {
     const result = await proxyBeagleRequest("POST", req);
     res.status(result.status).json(result.payload);
   });
+}
+
+// ---------------------------------------------------------------------------
+// Exocortex RAG grounding (ported from fix/mobile-summary-timeout)
+// ---------------------------------------------------------------------------
+export async function fetchExocortexContext(query, { limit = 6, timeoutMs = 6000 } = {}) {
+  const q = cleanString(query);
+  if (!q) return "";
+  try {
+    // beagle-core's /api/memory routes accept the operator token from
+    // beagle-core-tokens (injected here as env via secretKeyRef). The shared
+    // fetchOperatorToken() reads beagle-core-secrets, whose token beagle-core
+    // rejects with 401. Prefer the explicit env token; fall back to the shared.
+    let token = cleanString(process.env.BEAGLE_MEMORY_API_TOKEN);
+    if (!token) {
+      const tokenResult = await fetchOperatorToken();
+      token = tokenResult?.token || "";
+    }
+    if (!token) return "";
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    let res;
+    try {
+      res = await fetch(`${BEAGLE_INTERNAL_URL}/api/memory/query`, {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "content-type": "application/json",
+          "X-Beagle-Consumer": "beagle-operator",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ query: q }),
+        signal: ctrl.signal
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!res.ok) return "";
+    const payload = parseJsonResponse(await res.text());
+    const highlights = Array.isArray(payload?.highlights) ? payload.highlights : [];
+    const lines = highlights
+      .slice(0, limit)
+      .map((h) => {
+        const snippet = cleanString(h?.snippet).replace(/\s+/g, " ").slice(0, 300);
+        if (!snippet) return null;
+        const date = cleanString(h?.date).slice(0, 10);
+        return `- ${date ? `[${date}] ` : ""}${snippet}`;
+      })
+      .filter(Boolean);
+    if (lines.length === 0) return "";
+    return [
+      "## Exocortex memory — the user's own recorded context",
+      "Ground your answer in the facts below. Do NOT ask the user for information that is already present here; treat it as known. Cite or build on it where relevant.",
+      ...lines
+    ].join("\n");
+  } catch {
+    return "";
+  }
 }

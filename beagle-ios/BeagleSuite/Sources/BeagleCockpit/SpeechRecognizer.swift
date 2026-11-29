@@ -24,24 +24,102 @@ final class SpeechRecognizer {
 
     // MARK: - Public state
 
-    private(set) var transcript: String = ""
-    private(set) var isRecording: Bool = false
-    private(set) var error: String?
+    var transcript: String = ""
+    var isRecording: Bool = false
+    var error: String?
     private(set) var isWhisperReady: Bool = false
 
     /// Ambient capture mode — continuous background listening.
-    private(set) var isAmbientActive: Bool = false
+    var isAmbientActive: Bool = false
 
     /// Captured fragments from ambient mode (new since last check).
-    private(set) var ambientFragments: [AmbientFragment] = []
+    var ambientFragments: [AmbientFragment] = []
 
     // MARK: - Private state
 
-    private var audioEngine: AVAudioEngine?
-    private var ambientTask: Task<Void, Never>?
-    private var recordingTask: Task<Void, Never>?
-    private var analyzerInputContinuation: AsyncStream<AnalyzerInput>.Continuation?
+    var audioEngine: AVAudioEngine?
+    var ambientTask: Task<Void, Never>?
+    var recordingTask: Task<Void, Never>?
+    var analyzerInputContinuation: AsyncStream<AnalyzerInput>.Continuation?
     private var useLegacyRecognizer: Bool = false
+
+    // MARK: - Voice-acoustic features (natural byproduct of speech already captured for STT)
+
+    /// Raw sample windows accumulated during the current recording, for
+    /// VoiceAcousticAnalyzer.summarize() once the turn ends. One window per tap callback
+    /// (~4096 frames) — no extra buffering, just retains what the STT path already reads.
+    var audioWindows: [[Float]] = []
+    private var recordingStartedAt: Date?
+    var acousticSampleRate: Double = 16000
+    /// Set by the caller before startRecording() so acoustic samples can be tagged back to
+    /// the companion conversation they came from.
+    var sessionId: String?
+
+    /// Live input loudness, 0…1, published from the audio tap on BOTH paths (analyzer and
+    /// legacy). It has to come from the tap, not from `audioWindows`: the legacy tap never
+    /// calls extractSamples, so a level derived from the windows would be dead exactly in the
+    /// fallback — the bad-network case where the user most needs "estou te ouvindo".
+    private(set) var level: Float = 0
+
+    /// Whether this turn's acoustic summary may be uploaded to Physiome. Thinking Aloud keeps
+    /// it ON (an explicit, bounded session). The chat voice turn sets it OFF: with voice as a
+    /// primary input, every sentence would become prosody inference about his state, which
+    /// collides with the companion design's invariant 4 ("emotion reacts, never diagnoses")
+    /// and with the anti-creepy `explicit_session_only` policy the code already declares.
+    /// Ritmo e pausa do ÚLTIMO turno falado — o sinal de tom que viaja COM a
+    /// mensagem, sem áudio. Zerado no cancelamento junto do resto.
+    ///
+    /// Vai pelo turno e não pelo digest do Physiome porque o digest é média do
+    /// dia: para tom, o que importa é como ESTA frase saiu.
+    private(set) var sinalDoUltimoTurno: (wpm: Double?, pausa: Double)?
+
+    var uploadsAcoustics: Bool = true
+
+    /// True when SpeechAnalyzer assets are unavailable and we're on SFSpeechRecognizer.
+    /// The legacy path has no partial results and re-transcribes a rolling window, so callers
+    /// must not offer long hands-free dictation there.
+    var isUsingLegacyRecognizer: Bool { useLegacyRecognizer }
+
+    /// How the AVAudioSession is shaped for this turn.
+    enum CaptureProfile {
+        /// Thinking Aloud: `.record`/`.measurement`, i.e. the rawest signal iOS will give.
+        /// The VoiceAcoustic* series already in collection was measured under this profile —
+        /// changing it globally would put an artificial step in an N-of-1 time series.
+        case measurement
+        /// Chat voice turn: `.playAndRecord`/`.voiceChat` (AGC + noise suppression), speaker
+        /// and Bluetooth friendly. Only ever used where `uploadsAcoustics == false`, so the
+        /// two eras of the acoustic series never mix.
+        case conversation
+    }
+
+    var captureProfile: CaptureProfile = .measurement
+
+    /// Called from the audio tap (any thread): smooth and publish the loudness.
+    nonisolated func publishLevel(_ value: Float) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.level = self.level * 0.7 + value * 0.3
+        }
+    }
+
+    /// Normalized loudness of a buffer: RMS in dBFS mapped from a −50 dB floor to 0…1.
+    nonisolated static func normalizedLevel(of buffer: AVAudioPCMBuffer) -> Float? {
+        guard let channelData = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return nil }
+        let n = Int(buffer.frameLength)
+        var sum: Float = 0
+        for i in 0..<n {
+            let sample = channelData[i]
+            sum += sample * sample
+        }
+        let rms = (sum / Float(n)).squareRoot()
+        let db = 20 * log10(max(rms, 1e-7))
+        return min(max((db + 50) / 50, 0), 1)
+    }
+
+    static func extractSamples(from buffer: AVAudioPCMBuffer) -> [Float]? {
+        guard let channelData = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return nil }
+        return Array(UnsafeBufferPointer(start: channelData, count: Int(buffer.frameLength)))
+    }
 
     // MARK: - Setup
 
@@ -73,9 +151,14 @@ final class SpeechRecognizer {
 
     // MARK: - Manual recording (tap to start/stop)
 
-    func startRecording() async {
+    func startRecording(profile: CaptureProfile = .measurement, uploadsAcoustics: Bool = true) async {
         error = nil
         transcript = ""
+        level = 0
+        audioWindows.removeAll()
+        recordingStartedAt = Date()
+        captureProfile = profile
+        self.uploadsAcoustics = uploadsAcoustics
 
         if useLegacyRecognizer {
             await startRecordingLegacy()
@@ -85,6 +168,23 @@ final class SpeechRecognizer {
     }
 
     func stopRecording() {
+        teardownCapture()
+        uploadAcousticSummaryForCompletedTurn()
+    }
+
+    /// Abort the turn: the user dragged up / walked away. Everything captured is dropped —
+    /// no transcript, and above all no acoustic sample, because uploading prosody from an
+    /// utterance he explicitly discarded is exactly the behaviour the cancel gesture promises
+    /// not to have.
+    func cancelRecording() {
+        sinalDoUltimoTurno = nil
+        audioWindows.removeAll()
+        recordingStartedAt = nil
+        teardownCapture()
+        transcript = ""
+    }
+
+    private func teardownCapture() {
         // Signal the analyzer input stream to finish
         analyzerInputContinuation?.finish()
         analyzerInputContinuation = nil
@@ -94,6 +194,65 @@ final class SpeechRecognizer {
         recordingTask = nil
 
         stopAudioEngine()
+        level = 0
+    }
+
+    /// Computes the turn's voice-acoustic summary from windows accumulated during the tap
+    /// (see extractSamples/audioWindows above) and uploads it like any other health metric.
+    /// Best-effort, fire-and-forget — never blocks stopRecording() or the caller's UI flow.
+    private func uploadAcousticSummaryForCompletedTurn() {
+        // SINAL DO TURNO x MÉTRICA DE SAÚDE — duas coisas diferentes, duas travas.
+        //
+        // `uploadsAcoustics` foi criado para impedir que turno de chat vire linha de
+        // prosódia no Physiome, e isso continua valendo. Mas o sinal de TOM que
+        // acompanha a mensagem (ritmo e pausa) é outra coisa: ele foi pedido
+        // explicitamente, viaja como dois números no corpo do turno, e nunca vira
+        // série histórica. Calcular antes da trava é o que faz o recurso existir no
+        // chat — que é justamente onde ele importa.
+        //
+        // O áudio segue descartado aqui, nos dois caminhos.
+        guard !audioWindows.isEmpty else { audioWindows.removeAll(); return }
+        let vaiParaPhysiome = uploadsAcoustics
+        let windows = audioWindows
+        audioWindows.removeAll()
+        let turnDuration = recordingStartedAt.map { Date().timeIntervalSince($0) } ?? 0
+        let wordCount = transcript.split(separator: " ").count
+        let sid = sessionId
+        let sampleRate = acousticSampleRate
+
+        Task {
+            let summary = VoiceAcousticAnalyzer.summarize(
+                windows: windows,
+                sampleRate: sampleRate,
+                transcriptWordCount: wordCount > 0 ? wordCount : nil,
+                turnDurationSeconds: turnDuration
+            )
+            await MainActor.run { [weak self] in
+                self?.sinalDoUltimoTurno = (wpm: summary.speechRateWpm, pausa: summary.pauseRatio)
+            }
+            guard vaiParaPhysiome else { return }
+            let now = ISO8601DateFormatter()
+            now.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            let ts = now.string(from: Date())
+            let metadata: [String: String]? = sid.map { ["session_id": $0] }
+
+            var samples: [PhysioHealthSample] = [
+                PhysioHealthSample(uuid: UUID().uuidString, ts: ts, endTs: ts, type: "VoiceAcousticRmsDb", value: summary.rmsDb, unit: "dBFS", source: "com.beagle.cockpit", device: nil, metadata: metadata),
+                PhysioHealthSample(uuid: UUID().uuidString, ts: ts, endTs: ts, type: "VoiceAcousticPauseRatio", value: summary.pauseRatio, unit: "ratio", source: "com.beagle.cockpit", device: nil, metadata: metadata),
+            ]
+            if let f0Mean = summary.f0MeanHz {
+                samples.append(PhysioHealthSample(uuid: UUID().uuidString, ts: ts, endTs: ts, type: "VoiceAcousticF0MeanHz", value: f0Mean, unit: "Hz", source: "com.beagle.cockpit", device: nil, metadata: metadata))
+            }
+            if let f0Variance = summary.f0VarianceHz {
+                samples.append(PhysioHealthSample(uuid: UUID().uuidString, ts: ts, endTs: ts, type: "VoiceAcousticF0VarianceHz", value: f0Variance, unit: "Hz^2", source: "com.beagle.cockpit", device: nil, metadata: metadata))
+            }
+            if let wpm = summary.speechRateWpm {
+                samples.append(PhysioHealthSample(uuid: UUID().uuidString, ts: ts, endTs: ts, type: "VoiceAcousticSpeechRateWpm", value: wpm, unit: "wpm", source: "com.beagle.cockpit", device: nil, metadata: metadata))
+            }
+
+            await PhysiomeUploader.shared.enqueue(healthSamples: samples)
+            await PhysiomeUploader.shared.flush()
+        }
     }
 
     // MARK: - Ambient capture mode
@@ -134,439 +293,45 @@ final class SpeechRecognizer {
         return fragments
     }
 
-    // MARK: - SpeechAnalyzer path (iOS 26+)
 
-    private func startRecordingAnalyzer() async {
-        #if canImport(AVFoundation) && os(iOS)
-        await startAudioEngine()
-        guard isRecording, let audioEngine else { return }
+    // MARK: - Authorization
 
-        guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale.current) else {
-            error = "Speech language not supported"
-            stopAudioEngine()
-            return
-        }
-
-        let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [.audioTimeRange])
-
-        guard let audioFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
-            error = "Could not determine audio format"
-            stopAudioEngine()
-            return
-        }
-
-        let (inputStream, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
-        self.analyzerInputContinuation = continuation
-
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
-        let inputNode = audioEngine.inputNode
-        let hardwareFormat = inputNode.outputFormat(forBus: 0)
-
-        // Install converter if needed
-        let converter = AVAudioConverter(from: hardwareFormat, to: audioFormat)
-
-        inputNode.installTap(onBus: 0, bufferSize: 4096, format: hardwareFormat) { [weak self] buffer, _ in
-            guard self != nil else { return }
-
-            if let converter {
-                let frameCount = AVAudioFrameCount(
-                    Double(buffer.frameLength) * audioFormat.sampleRate / hardwareFormat.sampleRate
-                )
-                guard let convertedBuffer = AVAudioPCMBuffer(pcmFormat: audioFormat, frameCapacity: frameCount) else { return }
-
-                var outError: NSError?
-                converter.convert(to: convertedBuffer, error: &outError) { _, outStatus in
-                    outStatus.pointee = .haveData
-                    return buffer
-                }
-
-                if outError == nil {
-                    let input = AnalyzerInput(buffer: convertedBuffer)
-                    continuation.yield(input)
-                }
-            } else {
-                // Formats already match
-                let input = AnalyzerInput(buffer: buffer)
-                continuation.yield(input)
-            }
-        }
-
-        // Process results in background
-        recordingTask = Task { [weak self] in
-            // Stream transcription results
-            let resultsTask = Task {
-                do {
-                    for try await result in transcriber.results {
-                        let text = String(result.text.characters)
-                        await MainActor.run { [weak self] in
-                            if !text.isEmpty {
-                                self?.transcript = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                            }
-                        }
-                    }
-                } catch {
-                    await MainActor.run { [weak self] in
-                        self?.error = "Transcription error: \(error.localizedDescription)"
-                    }
-                }
-            }
-
-            // Feed audio to the analyzer
-            do {
-                let lastSampleTime = try await analyzer.analyzeSequence(inputStream)
-                if let lastSampleTime {
-                    try await analyzer.finalizeAndFinish(through: lastSampleTime)
-                } else {
-                    await analyzer.cancelAndFinishNow()
-                }
-            } catch {
-                // Analysis cancelled or failed — not necessarily an error
-                if !Task.isCancelled {
-                    await MainActor.run { [weak self] in
-                        self?.error = "Analysis error: \(error.localizedDescription)"
-                    }
-                }
-            }
-
-            resultsTask.cancel()
-        }
-        #endif
+    /// What the system currently grants. Read this BEFORE blaming asset installation: nothing
+    /// in this class ever requested speech or microphone permission, so an un-prompted install
+    /// looks exactly like "assets failed".
+    struct AuthorizationSnapshot: Sendable {
+        var speech: SFSpeechRecognizerAuthorizationStatus
+        var microphoneGranted: Bool
+        var isReady: Bool { speech == .authorized && microphoneGranted }
     }
 
-    private func startAmbientAnalyzer() async {
-        #if canImport(AVFoundation) && os(iOS)
-        let audioSession = AVAudioSession.sharedInstance()
-        do {
-            try audioSession.setCategory(.record, mode: .measurement, options: [.duckOthers, .allowBluetoothHFP])
-            try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
-        } catch {
-            self.error = "Audio session error: \(error.localizedDescription)"
-            return
-        }
-
-        let engine = AVAudioEngine()
-        let inputNode = engine.inputNode
-
-        guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale.current) else {
-            self.error = "Speech language not supported for ambient"
-            return
-        }
-
-        let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [.audioTimeRange])
-
-        guard let audioFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
-            self.error = "Could not determine audio format for ambient"
-            return
-        }
-
-        let (inputStream, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
-        self.analyzerInputContinuation = continuation
-
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
-        let hardwareFormat = inputNode.outputFormat(forBus: 0)
-        let converter = AVAudioConverter(from: hardwareFormat, to: audioFormat)
-
-        inputNode.installTap(onBus: 0, bufferSize: 4096, format: hardwareFormat) { buffer, _ in
-            if let converter {
-                let frameCount = AVAudioFrameCount(
-                    Double(buffer.frameLength) * audioFormat.sampleRate / hardwareFormat.sampleRate
-                )
-                guard let convertedBuffer = AVAudioPCMBuffer(pcmFormat: audioFormat, frameCapacity: frameCount) else { return }
-
-                var outError: NSError?
-                converter.convert(to: convertedBuffer, error: &outError) { _, outStatus in
-                    outStatus.pointee = .haveData
-                    return buffer
-                }
-
-                if outError == nil {
-                    continuation.yield(AnalyzerInput(buffer: convertedBuffer))
-                }
-            } else {
-                continuation.yield(AnalyzerInput(buffer: buffer))
-            }
-        }
-
-        do {
-            engine.prepare()
-            try engine.start()
-        } catch {
-            self.error = "Could not start ambient audio: \(error.localizedDescription)"
-            continuation.finish()
-            return
-        }
-
-        self.audioEngine = engine
-        self.isAmbientActive = true
-
-        ambientTask = Task { [weak self] in
-            // Track last captured text to detect new content
-            var lastCapturedText = ""
-
-            // Stream transcription results continuously
-            let resultsTask = Task {
-                do {
-                    for try await result in transcriber.results {
-                        let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
-
-                        guard !text.isEmpty, text != lastCapturedText, text.count > 10 else { continue }
-
-                        lastCapturedText = text
-                        let fragment = AmbientFragment(text: text, timestamp: Date())
-
-                        await MainActor.run { [weak self] in
-                            self?.ambientFragments.append(fragment)
-
-                            // Keep last 50 fragments
-                            if let count = self?.ambientFragments.count, count > 50 {
-                                self?.ambientFragments.removeFirst(count - 50)
-                            }
-                        }
-                    }
-                } catch {
-                    await MainActor.run { [weak self] in
-                        if self?.isAmbientActive == true {
-                            self?.error = "Ambient transcription error: \(error.localizedDescription)"
-                        }
-                    }
-                }
-            }
-
-            // Feed audio to analyzer (blocks until stream finishes)
-            do {
-                let lastSampleTime = try await analyzer.analyzeSequence(inputStream)
-                if let lastSampleTime {
-                    try await analyzer.finalizeAndFinish(through: lastSampleTime)
-                } else {
-                    await analyzer.cancelAndFinishNow()
-                }
-            } catch {
-                // Cancelled — expected on stopAmbient()
-            }
-
-            resultsTask.cancel()
-        }
+    static func authorizationSnapshot() -> AuthorizationSnapshot {
+        #if os(iOS)
+        let mic = AVAudioApplication.shared.recordPermission == .granted
         #else
-        error = "Ambient capture requires iOS"
+        let mic = true
         #endif
+        return AuthorizationSnapshot(speech: SFSpeechRecognizer.authorizationStatus(), microphoneGranted: mic)
     }
 
-    // MARK: - Legacy SFSpeechRecognizer path (fallback)
-
-    private func startRecordingLegacy() async {
-        #if canImport(AVFoundation) && os(iOS)
-        await startAudioEngine()
-        guard isRecording else { return }
-
-        let bufferRef = UnsafeMutablePointer<[Float]>.allocate(capacity: 1)
-        bufferRef.initialize(to: [])
-
-        audioEngine?.inputNode.installTap(onBus: 0, bufferSize: 4096, format: audioEngine!.inputNode.outputFormat(forBus: 0)) { buffer, _ in
-            let channelData = buffer.floatChannelData?[0]
-            let frameLength = Int(buffer.frameLength)
-            if let channelData, frameLength > 0 {
-                bufferRef.pointee.append(contentsOf: Array(UnsafeBufferPointer(start: channelData, count: frameLength)))
+    /// Requests microphone + speech authorization. Idempotent; returns whether capture is
+    /// allowed to proceed.
+    static func requestAuthorization() async -> AuthorizationSnapshot {
+        #if os(iOS)
+        if AVAudioApplication.shared.recordPermission == .undetermined {
+            _ = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+                AVAudioApplication.requestRecordPermission { c.resume(returning: $0) }
             }
-        }
-
-        recordingTask = Task {
-            while isRecording {
-                try? await Task.sleep(for: .seconds(2))
-                guard isRecording else { break }
-                let samples = bufferRef.pointee
-                if !samples.isEmpty {
-                    await transcribeAndUpdateLegacy(samples)
-                }
-            }
-            bufferRef.deallocate()
         }
         #endif
-    }
-
-    private func startAmbientLegacy() async {
-        #if canImport(AVFoundation) && os(iOS)
-        let audioSession = AVAudioSession.sharedInstance()
-        do {
-            try audioSession.setCategory(.record, mode: .measurement, options: [.duckOthers, .allowBluetoothHFP])
-            try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
-        } catch {
-            self.error = "Audio session error: \(error.localizedDescription)"
-            return
-        }
-
-        let engine = AVAudioEngine()
-        let inputNode = engine.inputNode
-        let recordingFormat = inputNode.outputFormat(forBus: 0)
-
-        let chunkDuration: TimeInterval = 30
-        let sampleRate = recordingFormat.sampleRate
-        let chunkSamples = Int(sampleRate * chunkDuration)
-
-        let bufferRef = UnsafeMutablePointer<[Float]>.allocate(capacity: 1)
-        bufferRef.initialize(to: [])
-
-        inputNode.installTap(onBus: 0, bufferSize: 4096, format: recordingFormat) { buffer, _ in
-            let channelData = buffer.floatChannelData?[0]
-            let frameLength = Int(buffer.frameLength)
-            if let channelData, frameLength > 0 {
-                bufferRef.pointee.append(contentsOf: Array(UnsafeBufferPointer(start: channelData, count: frameLength)))
-                if bufferRef.pointee.count > chunkSamples * 2 {
-                    bufferRef.pointee.removeFirst(bufferRef.pointee.count - chunkSamples * 2)
-                }
+        if SFSpeechRecognizer.authorizationStatus() == .notDetermined {
+            _ = await withCheckedContinuation { (c: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
+                SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) }
             }
         }
-
-        do {
-            engine.prepare()
-            try engine.start()
-        } catch {
-            self.error = "Could not start ambient audio: \(error.localizedDescription)"
-            bufferRef.deallocate()
-            return
-        }
-
-        self.audioEngine = engine
-        self.isAmbientActive = true
-
-        ambientTask = Task {
-            var lastTranscript = ""
-
-            while !Task.isCancelled && isAmbientActive {
-                try? await Task.sleep(for: .seconds(chunkDuration))
-                guard isAmbientActive else { break }
-
-                let samples = bufferRef.pointee
-                guard samples.count > Int(sampleRate * 2) else { continue }
-
-                let text = await transcribeRawLegacy(Array(samples.suffix(chunkSamples)))
-
-                if let text, !text.isEmpty, text != lastTranscript {
-                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if trimmed.count > 10 {
-                        let fragment = AmbientFragment(
-                            text: trimmed,
-                            timestamp: Date()
-                        )
-                        ambientFragments.append(fragment)
-
-                        if ambientFragments.count > 50 {
-                            ambientFragments.removeFirst(ambientFragments.count - 50)
-                        }
-                    }
-                    lastTranscript = text
-                }
-            }
-
-            bufferRef.deallocate()
-        }
-        #else
-        error = "Ambient capture requires iOS"
-        #endif
+        return authorizationSnapshot()
     }
 
-    // MARK: - Private: audio engine
-
-    #if canImport(AVFoundation) && os(iOS)
-    private func startAudioEngine() async {
-        let audioSession = AVAudioSession.sharedInstance()
-        do {
-            try audioSession.setCategory(.record, mode: .measurement, options: .duckOthers)
-            try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
-        } catch {
-            self.error = "Audio session error: \(error.localizedDescription)"
-            return
-        }
-
-        let engine = AVAudioEngine()
-        do {
-            engine.prepare()
-            try engine.start()
-        } catch {
-            self.error = "Could not start audio: \(error.localizedDescription)"
-            return
-        }
-
-        self.audioEngine = engine
-        self.isRecording = true
-    }
-
-    private func stopAudioEngine() {
-        audioEngine?.stop()
-        audioEngine?.inputNode.removeTap(onBus: 0)
-        audioEngine = nil
-        isRecording = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-    }
-    #else
-    private func startAudioEngine() async {
-        error = "Speech capture requires iOS"
-    }
-
-    private func stopAudioEngine() {
-        isRecording = false
-    }
-    #endif
-
-    // MARK: - Private: legacy transcription (SFSpeechRecognizer)
-
-    private func transcribeAndUpdateLegacy(_ samples: [Float]) async {
-        if let text = await transcribeRawLegacy(samples), !text.isEmpty {
-            transcript = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-    }
-
-    private func transcribeRawLegacy(_ samples: [Float]) async -> String? {
-        let format = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: format!, frameCapacity: AVAudioFrameCount(samples.count)) else {
-            return nil
-        }
-
-        buffer.frameLength = AVAudioFrameCount(samples.count)
-        let audioData = buffer.floatChannelData![0]
-        audioData.initialize(from: samples, count: samples.count)
-
-        let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
-        guard recognizer?.isAvailable == true else {
-            return nil
-        }
-
-        return await withCheckedContinuation { continuation in
-            let request = SFSpeechAudioBufferRecognitionRequest()
-            request.shouldReportPartialResults = false
-            request.requiresOnDeviceRecognition = true
-
-            var finalTranscription: String?
-            var didResume = false
-
-            let task = recognizer!.recognitionTask(with: request) { result, error in
-                if didResume { return }
-
-                if error != nil {
-                    didResume = true
-                    continuation.resume(returning: nil)
-                    return
-                }
-
-                if let result = result, result.isFinal {
-                    finalTranscription = result.bestTranscription.formattedString
-                    didResume = true
-                    continuation.resume(returning: finalTranscription)
-                }
-            }
-
-            request.append(buffer)
-            request.endAudio()
-
-            Task {
-                try? await Task.sleep(for: .seconds(5))
-                if !didResume {
-                    task.cancel()
-                    didResume = true
-                    continuation.resume(returning: nil)
-                }
-            }
-        }
-    }
 }
 
 // MARK: - Ambient fragment model
