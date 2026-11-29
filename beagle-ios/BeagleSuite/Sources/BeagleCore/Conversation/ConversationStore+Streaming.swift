@@ -438,11 +438,15 @@ extension ConversationStore {
                 // modelo local; nem todo caminho passa pelo portão do cockpit, e
                 // esta é sempre a última parada antes da bolha.
                 let limpo = stripReasoning(streamedText)
-                messages[idx].content = PisoLocal.ehFala(limpo)
-                    ? limpo
-                    : PisoLocal.frase(PisoLocal.motivo(de: streamErr, temRede: NetworkMonitor.shared.isOnline))
                 messages[idx].isStreaming = false
-                messages[idx].source = "cloud-stream"
+                if PisoLocal.ehFala(limpo) {
+                    messages[idx].content = limpo
+                    messages[idx].source = "cloud-stream"
+                } else {
+                    let motivo = PisoLocal.motivo(de: streamErr, temRede: NetworkMonitor.shared.isOnline)
+                    messages[idx].content = PisoLocal.frase(motivo)
+                    messages[idx].source = PisoLocal.fonte(motivo)
+                }
                 persist(message: messages[idx])
                 onCompanionTurnEnd?(messages[idx].content)
                 // A conversa NÃO espera durabilidade.
@@ -527,6 +531,7 @@ extension ConversationStore {
                 // que sobrava aqui era a mensagem crua do erro virando fala.
                 let motivo = PisoLocal.motivo(de: streamErr, temRede: NetworkMonitor.shared.isOnline)
                 messages[idx].content = PisoLocal.frase(motivo)
+                messages[idx].source = PisoLocal.fonte(motivo)
                 messages[idx].isStreaming = false
                 persist(message: messages[idx])
                 onCompanionTurnEnd?(nil)

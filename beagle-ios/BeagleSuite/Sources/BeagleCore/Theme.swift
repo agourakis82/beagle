@@ -381,6 +381,35 @@ public enum BeagleFont {
     case dataProminent     // 15pt medium   — highlighted data
 
     public var font: Font {
+        #if os(iOS)
+        // iOS: anchor every token to a text style so it follows Dynamic Type. At the default
+        // (Large) content size these resolve to exactly the point sizes documented above.
+        switch self {
+        case .caption2:      return .system(.caption2)
+        case .caption:       return .system(.caption)
+        case .footnote:      return .system(.footnote)
+        case .subheadline:   return .system(.subheadline)
+        case .callout:       return .system(.callout)
+        case .body:          return .system(.body)
+        case .headline:      return .system(.headline)
+        case .title3:        return .system(.title3)
+        case .title2:        return .system(.title2, weight: .bold)
+        case .title1:        return .system(.title, weight: .bold)
+        case .largeTitle:    return .system(.largeTitle, weight: .bold)
+        // Display numerals have no 48pt text style; kept fixed on purpose.
+        case .hero:          return .system(size: 48, weight: .bold, design: .default)
+        case .dataSmall:     return .system(.caption2, design: .monospaced)
+        case .data:          return .system(.footnote, design: .monospaced)
+        case .dataProminent: return .system(.subheadline, design: .monospaced, weight: .medium)
+        }
+        #else
+        // macOS/watchOS/visionOS text styles map to different point sizes; keep the fixed scale
+        // there so those surfaces don't change size.
+        return fixedFont
+        #endif
+    }
+
+    private var fixedFont: Font {
         switch self {
         case .caption2:      return .system(size: 11, weight: .regular, design: .default)
         case .caption:       return .system(size: 12, weight: .regular, design: .default)

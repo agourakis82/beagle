@@ -27,23 +27,12 @@ public struct ChatScreen: View {
     /// Live body snapshot (HRV, breath, wrist temp, sleep) for the body strip
     /// above the composer. nil → strip is hidden.
     let posture: CognitivePosture?
-    /// Access to the surface's sheets, folded into the history drawer (Claude-style: settings
-    /// at the bottom of the drawer) so the chat top stays clean — just history · title · new.
+    /// Configurações — the one surface sheet left in the history drawer footer.
     var onOpenSettings: (() -> Void)?
-    var onOpenProject: (() -> Void)?
-    /// Opens the dedicated data screen (Agora/physiome series). Lives in the drawer footer.
-    var onOpenData: (() -> Void)?
-    /// Opens "o que eu lembro de ti" — the warm memory-browse screen. Drawer footer.
-    var onOpenMemory: (() -> Void)?
-    /// Opens the overnight Dream Synthesis reader. Drawer footer, badge shows unread count —
-    /// this is the ONLY surfaced consumer of DreamSynthesisEngine; it silently had no home
-    /// after the header-bar chrome was retired, so insights piled up invisibly.
-    var onOpenDreamInsights: (() -> Void)?
-    var unreadDreamInsightCount: Int = 0
-    /// Opens WorkView (the agent deck) — was iPad-sidebar-only before this session's screen
-    /// audit found it had zero entry point on iPhone despite being the richest single
-    /// feature in the app. Drawer footer.
-    var onOpenWork: (() -> Void)?
+    /// Tapping the avatar opens the Presença sheet: his signals, "o que eu lembro de ti" and
+    /// the tools (Síntese, Fundo, Insights, Dados, Trabalho, Projeto). Owned by the surface.
+    var onOpenPresence: (() -> Void)?
+    /// Also offered as quick-launch chips on the empty-state greeting.
     var onOpenDailySynthesis: (() -> Void)?
     var onOpenDeepExploration: (() -> Void)?
     @State var draft = ""
@@ -69,18 +58,13 @@ public struct ChatScreen: View {
     /// Persisted in @AppStorage so his choice (MoE / GPT 5.5 / Local Sem Censura / Sonnet 5) survives app restarts.
     @AppStorage("beagle.chat.depth") var depth: ChatDepth = .moe
     @State var composerGoDeepStore = GoDeepStore()
-    /// The top bar melts away while you read forward and returns when you scroll back up — the
-    /// "chrome dissolves into the content" feel (Claude/Safari). Driven by scroll direction below.
-    @State var topBarHidden = false
-    /// Accumulated scroll in the current direction — the bar only flips after a deliberate
-    /// gesture (not a twitch), so it doesn't vanish on the slightest touch.
-    @State var scrollAccum: CGFloat = 0
     /// Smart auto-scroll state (R3): follows streaming only when near the bottom, and tracks
     /// unseen updates while reading earlier messages.
     @State var scrollFollowState = ConversationScrollPolicy.FollowState()
     /// Accessibility: when the user turns on Reduce Transparency, glass falls back to a
     /// solid material so text/controls stay legible (iOS 27's contrast guidance).
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     /// A hold whose release event never arrives (incoming call, backgrounding) would leave the
     /// microphone open. Leaving the foreground closes the turn.
     @Environment(\.scenePhase) private var scenePhase
@@ -90,12 +74,7 @@ public struct ChatScreen: View {
                 weather: SpaceWeatherStore.Snapshot? = nil,
                 posture: CognitivePosture? = nil,
                 onOpenSettings: (() -> Void)? = nil,
-                onOpenProject: (() -> Void)? = nil,
-                onOpenData: (() -> Void)? = nil,
-                onOpenMemory: (() -> Void)? = nil,
-                onOpenDreamInsights: (() -> Void)? = nil,
-                unreadDreamInsightCount: Int = 0,
-                onOpenWork: (() -> Void)? = nil,
+                onOpenPresence: (() -> Void)? = nil,
                 onOpenDailySynthesis: (() -> Void)? = nil,
                 onOpenDeepExploration: (() -> Void)? = nil) {
         self.store = store
@@ -103,12 +82,7 @@ public struct ChatScreen: View {
         self.weather = weather
         self.posture = posture
         self.onOpenSettings = onOpenSettings
-        self.onOpenProject = onOpenProject
-        self.onOpenData = onOpenData
-        self.onOpenMemory = onOpenMemory
-        self.onOpenDreamInsights = onOpenDreamInsights
-        self.unreadDreamInsightCount = unreadDreamInsightCount
-        self.onOpenWork = onOpenWork
+        self.onOpenPresence = onOpenPresence
         self.onOpenDailySynthesis = onOpenDailySynthesis
         self.onOpenDeepExploration = onOpenDeepExploration
     }
@@ -140,7 +114,19 @@ public struct ChatScreen: View {
     /// turno de conversa.
     @State var chegada = ArrivalStore()
     @State var voz = CompanionVoice()
-    @State var chegadaAberta = false
+
+    /// Local-only synthesis for `--demo-arrival`, shaped like the server's five sections.
+    static let demoArrival = """
+    ## Elevator
+    O registro destes três dias não contém uma tese articulada. Ele contém dois fios paralelos que você ainda não conectou em palavras: a presença da família e a leitura do corpo contra o ambiente.
+
+    ## Espinha
+    1. **Nomeação e filiação.** Você registra os filhos por nome e não comenta.
+    2. **O corpo instrumentado, quase vazio.** Sono, HRV e passos aparecem como "—".
+
+    ## Próximo movimento concreto
+    - Escrever em uma frase o que liga os dois fios.
+    """
     /// O turno atual começou por FALA. É isto que decide se ele responde em voz.
     ///
     /// Se ele falou, quer ouvir — está andando, com a tela longe dos olhos, e foi
@@ -170,44 +156,57 @@ public struct ChatScreen: View {
     }
 
     public var body: some View {
-        ZStack(alignment: .bottom) {
-            // Layer 1: hearth glow rising from bottom
+        ZStack {
             hearth
-            // Layer 2: aurora orb sitting BEHIND the conversation (per user 2026-06-28:
-            // "deixar o orb no mesmo plano que a conversa, ou atrás dela, pra ampliar
-            // a visualização do chat"). Large + faint; the chat reads OVER it.
             presenceBackground
-            // Layer 3: chat content fills the screen — empty state greeting OR conversation
-            VStack(spacing: 0) {
+            Group {
                 if store.messages.isEmpty {
-                    Spacer(minLength: 0)
-                    greeting
-                    Spacer(minLength: 0)
-                    Spacer(minLength: 0)
+                    GeometryReader { geometry in
+                        ScrollView {
+                            greeting
+                                .padding(.vertical, BeagleSpacing.lg)
+                                .frame(minHeight: geometry.size.height)
+                        }
+                        .scrollDismissesKeyboard(.interactively)
+                    }
+                    .transition(.opacity)
                 } else {
                     conversation
+                        .transition(.opacity)
                 }
             }
-            // Layer 4: minimal top bar — history · title · walkie-talkie · new. Floats over the aurora.
-            topBar
-            // Layer 5: floating live voice bar (when Walkie-Talkie is active) + composer pinned to bottom.
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: store.messages.isEmpty)
+            // The top bar stays put and the transcript scrolls beneath it; the bar region gets
+            // the system scroll-edge effect instead of a hard clip line.
+            .safeAreaBar(edge: .top, spacing: 0) {
+                topBar
+            }
+        }
+        // Reserve the actual composer height, including attachments, multiline drafts and voice.
+        // As a safe-area bar, text sliding under the composer fades instead of cutting off.
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             VStack(spacing: BeagleSpacing.xs) {
                 if liveVoice.isActive {
                     liveVoiceFloatingBar
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .transition(.opacity)
                 }
                 composer
             }
-            .animation(.snappy(duration: 0.25), value: liveVoice.isActive)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: liveVoice.isActive)
         }
         // Entry ceremony — the space materializes with a breath instead of snapping in
         // (Gaggioli: ceremony over frictionless).
         .opacity(appeared ? 1 : 0)
-        .scaleEffect(appeared ? 1 : 0.985, anchor: .bottom)
+        .scaleEffect(appeared || reduceMotion ? 1 : 0.985, anchor: .bottom)
         .task {
             let isUITesting = ProcessInfo.processInfo.arguments.contains("--ui-testing")
             if ProcessInfo.processInfo.arguments.contains("--demo-chat") {
                 store.seedDemoConversation()
+            }
+            if ProcessInfo.processInfo.arguments.contains("--demo-arrival") {
+                chegada.semearParaPreview(Self.demoArrival)
             }
             bindVoiceCallbacks()
             CompanionLiveVoiceBus.shared.onCommand = { command in
@@ -290,7 +289,7 @@ public struct ChatScreen: View {
             idleTick = now
         }
         .onAppear {
-            withAnimation(.easeOut(duration: 0.55)) { appeared = true }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.55)) { appeared = true }
         }
         .sheet(item: $activeSheet, onDismiss: {
             if let action = pendingDrawerAction {

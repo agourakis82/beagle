@@ -24,6 +24,7 @@ struct MessageBubble: View {
     var onRegenerate: (() -> Void)? = nil
 
     @State private var showThinking = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var activeBubbleSheet: BubbleSheet?
     @State private var goDeepStore = GoDeepStore()
 
@@ -79,9 +80,22 @@ struct MessageBubble: View {
                         || (voz?.estaFalando(message.id.uuidString) == true)
                         || (voz?.estaBuscando(message.id.uuidString) == true)
                     )
-                    if provenance != nil || mostrarBotaoVoz {
-                        HStack(spacing: BeagleSpacing.xs) {
-                            if let provenance {
+                    let quedaDoTurno = PisoLocal.motivo(daFonte: message.source)
+                    if provenance != nil || mostrarBotaoVoz || quedaDoTurno != nil {
+                        // At accessibility sizes the row stacks: side by side, the reason got
+                        // squeezed into a ~97pt column and hyphenated mid-word.
+                        let footerLayout = dynamicTypeSize.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: BeagleSpacing.xxs))
+                            : AnyLayout(HStackLayout(spacing: BeagleSpacing.xs))
+                        footerLayout {
+                            if let quedaDoTurno {
+                                // The floor phrase stays his voice; this says, outside it, that
+                                // the turn failed and offers the way back.
+                                FloorFailureChip(
+                                    motivo: quedaDoTurno,
+                                    onRetry: isLast ? onRegenerate : nil
+                                )
+                            } else if let provenance {
                                 MemoryProvenanceChip(label: provenance)
                             }
                             if mostrarBotaoVoz, let voz {
@@ -167,7 +181,7 @@ struct MessageBubble: View {
             } label: {
                 HStack(spacing: BeagleSpacing.xxs) {
                     Image(systemName: showThinking ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(BeagleFont.caption2.font.weight(.semibold))
                     Text(showThinking ? "esconder o que penso" : "ver o que penso")
                         .font(BeagleFont.caption2.font)
                 }
@@ -206,13 +220,14 @@ struct MessageBubble: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: falando ? "stop.fill" : "speaker.wave.2")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(BeagleFont.caption.font.weight(.medium))
                 Text(falando ? "parar" : "ouvir")
-                    .font(BeagleFont.caption2.font)
+                    .font(BeagleFont.caption.font)
             }
-            .foregroundStyle(falando ? Self.marcaAmbar : BeagleTheme.textTertiary)
-            .padding(.vertical, 5)
+            // Secondary, not tertiary: tertiary over the dark aurora fell below legible contrast.
+            .foregroundStyle(falando ? Self.marcaAmbar : BeagleTheme.textSecondary)
             .padding(.horizontal, 9)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())   // a área toda clicável, não só o glifo
         }
         .buttonStyle(.plain)
@@ -238,9 +253,11 @@ struct MessageBubble: View {
                     let caption = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
                     let showCaption = !caption.isEmpty && !(message.imageData != nil && caption == "Olha esta imagem comigo.")
                     if showCaption {
+                        // Still quieter than his serif voice, but legible: upright and 0.72
+                        // (0.58 italic washed out over the aurora).
                         Text(message.content)
-                            .font(BeagleFont.body.font.italic())
-                            .foregroundStyle(BeagleTheme.textPrimary.opacity(0.58))
+                            .font(BeagleFont.body.font)
+                            .foregroundStyle(BeagleTheme.textPrimary.opacity(0.72))
                             .multilineTextAlignment(.trailing)
                             .textSelection(.enabled)
                     }
@@ -262,6 +279,7 @@ struct MessageBubble: View {
                     text: parsed.message,
                     inkColor: BeagleTheme.companionInk,
                     bodyFont: .system(.body, design: .serif),
+                    headingDesign: .serif,
                     lineSpacingPt: 6.5
                 )
                 .padding(.vertical, BeagleSpacing.sm)
@@ -446,6 +464,51 @@ private struct TypingIndicator: View {
     }
 }
 
+// MARK: - Floor failure chip
+
+/// Shown under a turn that fell to `PisoLocal`'s floor: names what failed and, on the last
+/// turn, offers "tentar de novo". Neutral colors on purpose — it reports, it doesn't alarm.
+private struct FloorFailureChip: View {
+    let motivo: PisoLocal.Motivo
+    let onRetry: (() -> Void)?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        // Accessibility sizes stack reason over retry so neither gets squeezed into a narrow
+        // column (that wrapped "tentar / de / novo" and hyphenated the reason mid-word).
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: BeagleSpacing.xxs))
+        layout {
+            HStack(alignment: .firstTextBaseline, spacing: BeagleSpacing.xxs) {
+                Image(systemName: motivo == .semRede ? "wifi.slash" : "exclamationmark.circle")
+                    .font(BeagleFont.caption.font.weight(.semibold))
+                Text(PisoLocal.rotulo(motivo))
+                    .font(BeagleFont.caption.font)
+            }
+            if let onRetry {
+                if !stacked {
+                    Text("·").font(BeagleFont.caption.font)
+                }
+                Button(action: onRetry) {
+                    Text("tentar de novo")
+                        .font(BeagleFont.caption.font.weight(.semibold))
+                        .foregroundStyle(BeagleTheme.truthObserved)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("chat.message.floorRetryButton")
+            }
+        }
+        .foregroundStyle(BeagleTheme.textSecondary)
+        .padding(.leading, BeagleSpacing.xs)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Resposta não chegou: \(PisoLocal.rotulo(motivo))")
+    }
+}
+
 // MARK: - Memory provenance chip
 
 private struct MemoryProvenanceChip: View {
@@ -454,7 +517,7 @@ private struct MemoryProvenanceChip: View {
     var body: some View {
         HStack(spacing: BeagleSpacing.xxs) {
             Image(systemName: "sparkle")
-                .font(.system(size: 9, weight: .semibold))
+                .font(BeagleFont.caption2.font.weight(.semibold))
             Text(label)
                 .font(BeagleFont.caption2.font)
         }
@@ -478,6 +541,9 @@ struct MarkdownText: View {
     var inkColor: Color = BeagleTheme.companionInk
     /// A fala dele é para LER, não para escanear: serifa e entrelinha de leitura.
     var bodyFont: Font = BeagleFont.body.font
+    /// Match headings to the body voice: a serif reply gets serif headings, not sans titles
+    /// dropped into the middle of his letter.
+    var headingDesign: Font.Design = .default
     var lineSpacingPt: CGFloat = 0
 
     var body: some View {
@@ -537,9 +603,9 @@ struct MarkdownText: View {
 
     private func headingFont(_ level: Int) -> Font {
         switch level {
-        case 1: return BeagleFont.title2.font
-        case 2: return BeagleFont.title3.font
-        default: return BeagleFont.headline.font
+        case 1: return .system(.title2, design: headingDesign, weight: .bold)
+        case 2: return .system(.title3, design: headingDesign, weight: .semibold)
+        default: return .system(.headline, design: headingDesign)
         }
     }
 }

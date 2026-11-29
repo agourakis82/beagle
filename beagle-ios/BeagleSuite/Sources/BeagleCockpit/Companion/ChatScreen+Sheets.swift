@@ -18,18 +18,12 @@ extension ChatScreen {
         case .history:
             ConversationDrawer(
                 store: store,
-                onOpenSettings: onOpenSettings.map { action in { pendingDrawerAction = action } },
-                onOpenProject: onOpenProject.map { action in { pendingDrawerAction = action } },
-                onOpenData: onOpenData.map { action in { pendingDrawerAction = action } },
-                onOpenMemory: onOpenMemory.map { action in { pendingDrawerAction = action } },
-                onOpenDreamInsights: onOpenDreamInsights.map { action in { pendingDrawerAction = action } },
-                unreadDreamInsightCount: unreadDreamInsightCount,
-                onOpenWork: onOpenWork.map { action in { pendingDrawerAction = action } },
-                onOpenDailySynthesis: onOpenDailySynthesis.map { action in { pendingDrawerAction = action } },
-                onOpenDeepExploration: onOpenDeepExploration.map { action in { pendingDrawerAction = action } }
+                onOpenSettings: onOpenSettings.map { action in { pendingDrawerAction = action } }
             )
         case .goDeep(let prompt):
             GoDeepView(store: composerGoDeepStore, prompt: prompt)
+        case .arrival:
+            ArrivalReadingSheet(text: chegada.textoParaLeitura)
         #if os(iOS)
         case .camera:
             CameraImagePicker { image in
@@ -59,6 +53,7 @@ extension ChatScreen {
 enum ChatSheet: Identifiable {
     case history
     case goDeep(String)   // prompt to explore
+    case arrival          // full "enquanto você não estava" synthesis, read outside the chat
     #if os(iOS)
     case camera
     case documentScanner
@@ -67,6 +62,7 @@ enum ChatSheet: Identifiable {
         switch self {
         case .history: return "history"
         case .goDeep: return "goDeep"
+        case .arrival: return "arrival"
         #if os(iOS)
         case .camera: return "camera"
         case .documentScanner: return "documentScanner"
@@ -75,46 +71,62 @@ enum ChatSheet: Identifiable {
     }
 }
 
+// MARK: - Arrival reading sheet
+
+/// A síntese inteira da chegada, lida numa folha própria. Antes ela se expandia dentro do
+/// chat e empurrava a conversa por quatro telas; aqui ela tem espaço sem tomar o da conversa.
+/// Mesma voz (serifa) da fala dele, mas fora da lista de mensagens — a parede continua.
+struct ArrivalReadingSheet: View {
+    let text: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                MarkdownText(
+                    text: text,
+                    inkColor: BeagleTheme.companionInk.opacity(0.95),
+                    bodyFont: .system(.body, design: .serif),
+                    headingDesign: .serif,
+                    lineSpacingPt: 6
+                )
+                .padding(BeagleSpacing.md)
+                .frame(maxWidth: 680)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollEdgeEffectStyle(.hard, for: .top)
+            .navigationTitle("Enquanto você não estava")
+            .navigationBarTitleDisplayModeIfAvailable(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Fechar") { dismiss() }
+                        .accessibilityIdentifier("chat.arrival.sheet.closeButton")
+                }
+            }
+            .preferredColorScheme(.dark)
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+}
+
 // MARK: - Conversation history drawer (Fase 1 polishes: search, rename, pin UI)
 
 /// The thread list — tap to switch, swipe to delete, + to start fresh. Best-in-class history
 /// (Claude/ChatGPT) so the chat is many conversations, not one.
+///
+/// Only conversations + Configurações live here. The companion's tools (Síntese, Fundo,
+/// Insights, Dados, Trabalho, Projeto, "O que eu lembro de ti") moved to the Presença sheet
+/// behind the avatar: conversations on the left, him in the middle.
 struct ConversationDrawer: View {
     let store: ConversationStore
     var onOpenSettings: (() -> Void)?
-    var onOpenProject: (() -> Void)?
-    var onOpenData: (() -> Void)?
-    var onOpenMemory: (() -> Void)?
-    var onOpenDreamInsights: (() -> Void)?
-    var unreadDreamInsightCount: Int = 0
-    var onOpenWork: (() -> Void)?
-    var onOpenDailySynthesis: (() -> Void)?
-    var onOpenDeepExploration: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var reloadToken = 0
 
-    internal init(
-        store: ConversationStore,
-        onOpenSettings: (() -> Void)? = nil,
-        onOpenProject: (() -> Void)? = nil,
-        onOpenData: (() -> Void)? = nil,
-        onOpenMemory: (() -> Void)? = nil,
-        onOpenDreamInsights: (() -> Void)? = nil,
-        unreadDreamInsightCount: Int = 0,
-        onOpenWork: (() -> Void)? = nil,
-        onOpenDailySynthesis: (() -> Void)? = nil,
-        onOpenDeepExploration: (() -> Void)? = nil
-    ) {
+    internal init(store: ConversationStore, onOpenSettings: (() -> Void)? = nil) {
         self.store = store
         self.onOpenSettings = onOpenSettings
-        self.onOpenProject = onOpenProject
-        self.onOpenData = onOpenData
-        self.onOpenMemory = onOpenMemory
-        self.onOpenDreamInsights = onOpenDreamInsights
-        self.unreadDreamInsightCount = unreadDreamInsightCount
-        self.onOpenWork = onOpenWork
-        self.onOpenDailySynthesis = onOpenDailySynthesis
-        self.onOpenDeepExploration = onOpenDeepExploration
     }
 
     var body: some View {
@@ -134,7 +146,7 @@ struct ConversationDrawer: View {
                             HStack(spacing: BeagleSpacing.sm) {
                                 if conv.pinned {
                                     Image(systemName: "pin.fill")
-                                        .font(.system(size: 10))
+                                        .font(BeagleFont.caption2.font)
                                         .foregroundStyle(BeagleTheme.truthRemembered)
                                 }
                                 VStack(alignment: .leading, spacing: 2) {
@@ -142,18 +154,28 @@ struct ConversationDrawer: View {
                                         .font(BeagleFont.body.font)
                                         .foregroundStyle(BeagleTheme.companionInk)
                                         .lineLimit(1)
+                                    // The interface is Portuguese regardless of the device
+                                    // locale; without this an en device reads "1 minute ago".
+                                    // Text(_:format:) takes its locale from the environment,
+                                    // not from the format style, so set it there.
                                     Text(conv.updatedAt, format: .relative(presentation: .named))
+                                        .environment(\.locale, Locale(identifier: "pt_BR"))
                                         .font(BeagleFont.caption2.font)
                                         .foregroundStyle(BeagleTheme.textSecondary)
                                 }
                                 Spacer()
                                 if conv.id == store.currentConversationId {
                                     Image(systemName: "checkmark")
-                                        .font(.system(size: 12, weight: .semibold))
+                                        .font(BeagleFont.caption.font.weight(.semibold))
                                         .foregroundStyle(BeagleTheme.truthObserved)
                                 }
                             }
                         }
+                        // The combined VoiceOver label ignores the environment locale and read
+                        // "…, 10 seconds ago"; spell it out in Portuguese.
+                        .accessibilityLabel(
+                            "\(conv.displayTitle), \(conv.updatedAt.formatted(.relative(presentation: .named).locale(Locale(identifier: "pt_BR"))))"
+                        )
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) {
                                 store.deleteConversation(conv.id); reloadToken += 1
@@ -167,65 +189,8 @@ struct ConversationDrawer: View {
                         }
                     }
                 }
-                // Footer: memory + daily synthesis + deep exploration + data screen + settings + project.
+                // Footer: settings only — the tools live in the Presença sheet (avatar).
                 Section {
-                    if onOpenDailySynthesis != nil {
-                        Button { onOpenDailySynthesis?(); dismiss() } label: {
-                            Label("Síntese matinal", systemImage: "sun.horizon.fill")
-                        }
-                        .foregroundStyle(BeagleTheme.companionInk.opacity(0.9))
-                        .accessibilityIdentifier("chat.drawer.dailySynthesisButton")
-                    }
-                    if onOpenDeepExploration != nil {
-                        Button { onOpenDeepExploration?(); dismiss() } label: {
-                            Label("Modo Fundo", systemImage: "sparkle.magnifyingglass")
-                        }
-                        .foregroundStyle(BeagleTheme.companionInk.opacity(0.9))
-                        .accessibilityIdentifier("chat.drawer.deepExplorationButton")
-                    }
-                    if onOpenMemory != nil {
-                        Button { onOpenMemory?(); dismiss() } label: {
-                            Label("O que eu lembro de ti", systemImage: "brain.head.profile")
-                        }
-                        .foregroundStyle(BeagleTheme.companionInk.opacity(0.9))
-                        .accessibilityIdentifier("chat.drawer.memoryButton")
-                    }
-                    if onOpenDreamInsights != nil {
-                        Button { onOpenDreamInsights?(); dismiss() } label: {
-                            HStack {
-                                Label("Insights da noite", systemImage: "moon.stars.fill")
-                                if unreadDreamInsightCount > 0 {
-                                    Spacer()
-                                    Text("\(unreadDreamInsightCount)")
-                                        .font(BeagleFont.caption2.font)
-                                        .foregroundStyle(Color(hue: 270/360, saturation: 0.5, brightness: 0.9))
-                                }
-                            }
-                        }
-                        .foregroundStyle(BeagleTheme.companionInk.opacity(0.9))
-                        .accessibilityIdentifier("chat.drawer.dreamInsightsButton")
-                    }
-                    if onOpenData != nil {
-                        Button { onOpenData?(); dismiss() } label: {
-                            Label("Dados", systemImage: "chart.xyaxis.line")
-                        }
-                        .foregroundStyle(BeagleTheme.companionInk.opacity(0.9))
-                        .accessibilityIdentifier("chat.drawer.dataButton")
-                    }
-                    if onOpenWork != nil {
-                        Button { onOpenWork?(); dismiss() } label: {
-                            Label("Trabalho", systemImage: "bolt.fill")
-                        }
-                        .foregroundStyle(BeagleTheme.companionInk.opacity(0.9))
-                        .accessibilityIdentifier("chat.drawer.workButton")
-                    }
-                    if onOpenProject != nil {
-                        Button { onOpenProject?(); dismiss() } label: {
-                            Label("Projeto", systemImage: "scope")
-                        }
-                        .foregroundStyle(BeagleTheme.companionInk.opacity(0.9))
-                        .accessibilityIdentifier("chat.drawer.projectButton")
-                    }
                     if onOpenSettings != nil {
                         Button { onOpenSettings?(); dismiss() } label: {
                             Label("Configurações", systemImage: "gearshape")
@@ -244,9 +209,8 @@ struct ConversationDrawer: View {
             .preferredColorScheme(.dark)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
+                    // System toolbar styling: the custom caption/secondary grey had poor contrast.
                     Button("Fechar") { dismiss() }
-                        .font(BeagleFont.caption.font)
-                        .foregroundStyle(BeagleTheme.textSecondary)
                         .accessibilityIdentifier("chat.drawer.closeButton")
                 }
                 ToolbarItem(placement: .topBarTrailing) {

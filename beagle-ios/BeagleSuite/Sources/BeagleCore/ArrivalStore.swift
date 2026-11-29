@@ -76,7 +76,7 @@ public final class ArrivalStore {
     /// chars). Despejar as cinco no topo do chat foi o que ele viu ao abrir o
     /// app: um muro de texto antes de ter perguntado qualquer coisa. "Ele já
     /// disse algo" é UMA coisa dita, não um ensaio.
-    static func soElevator(_ completo: String) -> String {
+    nonisolated static func soElevator(_ completo: String) -> String {
         let linhas = completo.components(separatedBy: "\n")
         var fora: [String] = []
         var dentro = false
@@ -96,6 +96,57 @@ public final class ArrivalStore {
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? completo
         }
         return corpo
+    }
+
+    /// A primeira linha da seção "Próximo movimento" — o que a faixa da chegada oferece
+    /// como ação. nil quando a síntese não traz essa seção.
+    public var proximoMovimento: String? { Self.proximoMovimento(textoCompleto) }
+
+    /// A síntese inteira para a folha de leitura, com os nomes internos do template
+    /// ("Elevator", "Espinha") trocados por títulos que fazem sentido para quem lê.
+    public var textoParaLeitura: String { Self.paraLeitura(textoCompleto) }
+
+    nonisolated static func proximoMovimento(_ completo: String) -> String? {
+        var dentro = false
+        for l in completo.components(separatedBy: "\n") {
+            let t = l.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("## ") {
+                if dentro { break }
+                dentro = t.dropFirst(3).lowercased().hasPrefix("próximo movimento")
+                continue
+            }
+            guard dentro, !t.isEmpty else { continue }
+            let semMarcador = t.replacingOccurrences(
+                of: #"^([-*•]|\d+[.)])\s+"#, with: "", options: .regularExpression
+            )
+            let limpo = semMarcador.replacingOccurrences(of: "**", with: "")
+                .trimmingCharacters(in: .whitespaces)
+            return limpo.isEmpty ? nil : limpo
+        }
+        return nil
+    }
+
+    private nonisolated static let titulosDeLeitura: [String: String] = [
+        "elevator": "Em uma frase",
+        "espinha": "Os fios"
+    ]
+
+    nonisolated static func paraLeitura(_ completo: String) -> String {
+        completo.components(separatedBy: "\n").map { l in
+            let t = l.trimmingCharacters(in: .whitespaces)
+            guard t.hasPrefix("## ") else { return l }
+            let titulo = t.dropFirst(3).trimmingCharacters(in: .whitespaces)
+            guard let novo = titulosDeLeitura[titulo.lowercased()] else { return l }
+            return "## \(novo)"
+        }.joined(separator: "\n")
+    }
+
+    /// Só para `--demo-arrival` (UI tests e capturas): mostra uma síntese local sem rede e
+    /// sem gravar o "visto hoje".
+    public func semearParaPreview(_ completo: String) {
+        buscouNestaSessao = true
+        textoCompleto = completo
+        texto = Self.soElevator(completo)
     }
 
     /// Ele leu (ou fechou). Some até amanhã — nunca volta na mesma sessão.

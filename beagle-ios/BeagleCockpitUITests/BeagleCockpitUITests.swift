@@ -50,6 +50,24 @@ final class BeagleCockpitUITests: XCTestCase {
         }
     }
 
+    /// Opens the Presença sheet behind the avatar (where the companion's tools live since the
+    /// drawer became conversations-only) and returns the tool button with `identifier`.
+    @discardableResult
+    private func openPresenceTool(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        let presenceButton = app.buttons["chat.topBar.presenceButton"]
+        XCTAssertTrue(presenceButton.waitForExistence(timeout: 10))
+        presenceButton.tap()
+        XCTAssertTrue(
+            app.navigationBars["Presença"].waitForExistence(timeout: 6),
+            "Tapping the avatar should present the Presença sheet"
+        )
+        let tool = app.buttons[identifier]
+        let listContainer = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app
+        scrollUntilHittable(tool, in: listContainer)
+        XCTAssertTrue(tool.waitForExistence(timeout: 5))
+        return tool
+    }
+
     // MARK: - 1. First-Launch Onboarding -> Companion Chat
 
     func testOnboardingFlowTransitionsIntoCompanionChat() throws {
@@ -159,8 +177,9 @@ final class BeagleCockpitUITests: XCTestCase {
         let listContainer = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app
         scrollUntilHittable(settingsButton, in: listContainer)
         XCTAssertTrue(settingsButton.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["chat.drawer.dreamInsightsButton"].exists)
-        XCTAssertTrue(app.buttons["chat.drawer.workButton"].exists)
+        // The drawer is conversations + Configurações only; tools moved to Presença.
+        XCTAssertFalse(app.buttons["chat.drawer.dreamInsightsButton"].exists)
+        XCTAssertFalse(app.buttons["chat.drawer.workButton"].exists)
 
         // Open ModelSettingsView from drawer footer (tests deferred onDismiss coordination)
         settingsButton.tap()
@@ -189,26 +208,17 @@ final class BeagleCockpitUITests: XCTestCase {
         )
     }
 
-    // MARK: - 4. ConversationDrawer -> DreamInsightsView
+    // MARK: - 4. Presença (avatar) -> DreamInsightsView
 
-    func testDrawerNavigationToDreamInsights() throws {
+    func testPresenceNavigationToDreamInsights() throws {
         let app = makeApp(onboardingCompleted: true)
         app.launch()
 
-        let drawerButton = app.buttons["chat.topBar.drawerButton"]
-        XCTAssertTrue(drawerButton.waitForExistence(timeout: 10))
-        drawerButton.tap()
-        XCTAssertTrue(app.navigationBars["Conversas"].waitForExistence(timeout: 6))
-
-        let dreamButton = app.buttons["chat.drawer.dreamInsightsButton"]
-        let listContainer = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app
-        scrollUntilHittable(dreamButton, in: listContainer)
-        XCTAssertTrue(dreamButton.waitForExistence(timeout: 5))
-        dreamButton.tap()
+        openPresenceTool("presence.dreamInsightsButton", in: app).tap()
 
         XCTAssertTrue(
             app.navigationBars["Insights da noite"].waitForExistence(timeout: 8),
-            "DreamInsightsView should present cleanly after drawer dismissal"
+            "DreamInsightsView should present cleanly after Presença dismissal"
         )
 
         let dreamDoneButton = app.buttons["surface.dreamInsights.doneButton"]
@@ -221,27 +231,18 @@ final class BeagleCockpitUITests: XCTestCase {
         )
     }
 
-    // MARK: - 5. ConversationDrawer -> WorkView
+    // MARK: - 5. Presença (avatar) -> WorkView
 
-    func testDrawerNavigationToWorkDeck() throws {
+    func testPresenceNavigationToWorkDeck() throws {
         let app = makeApp(onboardingCompleted: true)
         app.launch()
 
-        let drawerButton = app.buttons["chat.topBar.drawerButton"]
-        XCTAssertTrue(drawerButton.waitForExistence(timeout: 10))
-        drawerButton.tap()
-        XCTAssertTrue(app.navigationBars["Conversas"].waitForExistence(timeout: 6))
-
-        let workButton = app.buttons["chat.drawer.workButton"]
-        let listContainer = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app
-        scrollUntilHittable(workButton, in: listContainer)
-        XCTAssertTrue(workButton.waitForExistence(timeout: 5))
-        workButton.tap()
+        openPresenceTool("presence.workButton", in: app).tap()
 
         let closeWorkButton = app.buttons["surface.work.closeButton"]
         XCTAssertTrue(
             closeWorkButton.waitForExistence(timeout: 8),
-            "WorkView sheet should present cleanly after drawer dismissal"
+            "WorkView sheet should present cleanly after Presença dismissal"
         )
         closeWorkButton.tap()
 
@@ -303,27 +304,18 @@ final class BeagleCockpitUITests: XCTestCase {
         )
     }
 
-    // MARK: - 7. ConversationDrawer -> DeepExplorationView -> GoDeepView Sheet
+    // MARK: - 7. Presença (avatar) -> DeepExplorationView -> GoDeepView Sheet
 
-    func testDrawerNavigationToDeepExplorationAndGoDeepLaunch() throws {
+    func testPresenceNavigationToDeepExplorationAndGoDeepLaunch() throws {
         let app = makeApp(onboardingCompleted: true)
         app.launch()
 
-        let drawerButton = app.buttons["chat.topBar.drawerButton"]
-        XCTAssertTrue(drawerButton.waitForExistence(timeout: 10))
-        drawerButton.tap()
-        XCTAssertTrue(app.navigationBars["Conversas"].waitForExistence(timeout: 6))
-
-        let deepButton = app.buttons["chat.drawer.deepExplorationButton"]
-        let listContainer = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app
-        scrollUntilHittable(deepButton, in: listContainer)
-        XCTAssertTrue(deepButton.waitForExistence(timeout: 5))
-        deepButton.tap()
+        openPresenceTool("presence.deepExplorationButton", in: app).tap()
 
         let closeDeepButton = app.buttons["surface.deepExploration.closeButton"]
         XCTAssertTrue(
             closeDeepButton.waitForExistence(timeout: 8),
-            "DeepExplorationView should present cleanly after drawer dismissal"
+            "DeepExplorationView should present cleanly after Presença dismissal"
         )
         XCTAssertTrue(app.navigationBars["Modo Fundo"].exists)
 
@@ -399,19 +391,12 @@ final class BeagleCockpitUITests: XCTestCase {
             "Selecting the demo thread in ConversationDrawer should restore its messages"
         )
 
-        // Open DailySynthesisView from ConversationDrawer and dismiss cleanly
-        drawerButton.tap()
-        XCTAssertTrue(app.navigationBars["Conversas"].waitForExistence(timeout: 6))
-
-        let dailyButton = app.buttons["chat.drawer.dailySynthesisButton"]
-        let listContainer = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app
-        scrollUntilHittable(dailyButton, in: listContainer)
-        XCTAssertTrue(dailyButton.waitForExistence(timeout: 5))
-        dailyButton.tap()
+        // Open DailySynthesisView from Presença (avatar) and dismiss cleanly
+        openPresenceTool("presence.dailySynthesisButton", in: app).tap()
 
         XCTAssertTrue(
             app.navigationBars["Síntese Matinal"].waitForExistence(timeout: 8),
-            "DailySynthesisView should present cleanly after drawer dismissal"
+            "DailySynthesisView should present cleanly after Presença dismissal"
         )
         let closeDailyButton = app.buttons["dailySynthesis.closeButton"]
         XCTAssertTrue(closeDailyButton.waitForExistence(timeout: 5))

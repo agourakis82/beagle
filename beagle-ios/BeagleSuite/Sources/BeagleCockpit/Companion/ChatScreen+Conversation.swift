@@ -18,52 +18,71 @@ extension ChatScreen {
     // when state changes (e.g. presenting the drawer), which made the buttons flicker / lose their
     // effect on tap. Plain per-button glass is stable.
     var topBar: some View {
-        VStack {
-            HStack(spacing: BeagleSpacing.sm) {
-                topBarButton(
-                    "line.3.horizontal",
-                    accessibilityLabel: "Histórico e menu",
-                    accessibilityIdentifier: "chat.topBar.drawerButton"
-                ) { activeSheet = .history }
-                Spacer(minLength: BeagleSpacing.sm)
-                VStack(spacing: 2) {
-                    Text(store.currentConversationTitle)
-                        .font(BeagleFont.subheadline.font.weight(.semibold))
-                        .foregroundStyle(BeagleTheme.companionInk)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .accessibilityIdentifier("chat.topBar.title")
-                        // Legibility over the variable aurora - a soft dark halo keeps the title
-                        // readable whether it floats over bright green or deep night.
-                        .shadow(color: .black.opacity(0.45), radius: 4, y: 0.5)
-                    // The Agora block distilled to three words: day-part, hour, readiness (when
-                    // HealthKit has a signal). Same vocabulary the server puts in the model
-                    // own Agora block - never invents a state the model was not given.
-                    Text(agoraStrip)
-                        .font(BeagleFont.caption2.font)
-                        .foregroundStyle(BeagleTheme.textSecondary)
-                        .shadow(color: .black.opacity(0.45), radius: 4, y: 0.5)
-                }
-                Spacer(minLength: BeagleSpacing.sm)
-                voiceTopBarControl
-                topBarButton(
-                    "square.and.pencil",
-                    accessibilityLabel: "Nova conversa",
-                    accessibilityIdentifier: "chat.topBar.newChatButton"
-                ) {
-                    voz.parar()
-                    withAnimation(.easeOut(duration: 0.25)) { store.newConversation() }
-                }
+        HStack(spacing: BeagleSpacing.xs) {
+            topBarButton(
+                "line.3.horizontal",
+                accessibilityLabel: "Histórico e menu",
+                accessibilityIdentifier: "chat.topBar.drawerButton"
+            ) { activeSheet = .history }
+            Spacer(minLength: 0)
+            // The avatar is the door to him: Presença (signals, memory, tools). Always shown,
+            // even on the empty greeting, because the tools no longer live in the drawer.
+            Button {
+                #if canImport(UIKit)
+                UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+                #endif
+                onOpenPresence?()
+            } label: {
+                companionPortrait
+                    .frame(width: 32, height: 32)
+                    .clipShape(Circle())
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
             }
-            .padding(.horizontal, BeagleSpacing.md)
-            .padding(.top, BeagleSpacing.sm)
-            // Melt away while reading forward; glide back on scroll-up.
-            .opacity(topBarHidden ? 0 : 1)
-            .offset(y: topBarHidden ? -72 : 0)
-            .blur(radius: topBarHidden ? 6 : 0)
-            .allowsHitTesting(!topBarHidden)
-            Spacer()
+            .buttonStyle(.plain)
+            .disabled(onOpenPresence == nil)
+            .accessibilityLabel("Presença do Beagle")
+            .accessibilityHint("Sinais, memória e ferramentas")
+            .accessibilityIdentifier("chat.topBar.presenceButton")
+            VStack(spacing: 2) {
+                Text(store.currentConversationTitle)
+                    .font(BeagleFont.subheadline.font.weight(.semibold))
+                    .foregroundStyle(BeagleTheme.companionInk)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .accessibilityIdentifier("chat.topBar.title")
+                    // Legibility over the variable aurora - a soft dark halo keeps the title
+                    // readable whether it floats over bright green or deep night.
+                    .shadow(color: .black.opacity(0.45), radius: 4, y: 0.5)
+                // The Agora block distilled to three words: day-part, hour, readiness (when
+                // HealthKit has a signal). Same vocabulary the server puts in the model
+                // own Agora block - never invents a state the model was not given.
+                Text(agoraStrip)
+                    .font(BeagleFont.caption2.font)
+                    .foregroundStyle(BeagleTheme.textSecondary)
+                    .shadow(color: .black.opacity(0.45), radius: 4, y: 0.5)
+            }
+            // Bar text grows with Dynamic Type but stops at AX1, like system navigation bars:
+            // beyond that the title collapsed to "Acor…" and the bar ate a quarter of the screen.
+            // The transcript itself keeps scaling fully.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            Spacer(minLength: 0)
+            voiceTopBarControl
+            topBarButton(
+                "square.and.pencil",
+                accessibilityLabel: "Nova conversa",
+                accessibilityIdentifier: "chat.topBar.newChatButton"
+            ) {
+                voz.parar()
+                withAnimation(.easeOut(duration: 0.25)) { store.newConversation() }
+            }
         }
+        .padding(.horizontal, BeagleSpacing.md)
+        .padding(.top, BeagleSpacing.sm)
+        // Always reachable: the bar no longer melts away on scroll (that left ☰/novo out of
+        // reach and the transcript hard-clipped under an empty band).
+        .padding(.bottom, BeagleSpacing.sm)
     }
 
     private func topBarButton(
@@ -86,7 +105,7 @@ extension ChatScreen {
             Image(systemName: system)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(BeagleTheme.companionInk.opacity(0.9))
-                .frame(width: 40, height: 40)
+                .frame(width: 44, height: 44)
                 .background(.ultraThinMaterial, in: Circle())
                 .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
                 .contentShape(Circle())
@@ -98,38 +117,27 @@ extension ChatScreen {
 
     // MARK: - Presence & ambient layers
 
-    // Aurora CURTAIN sitting BEHIND the conversation. Spans the full width;
-    // drifts horizontally, ripples vertically, hue cycles, brightens when the
-    // companion is streaming. Empty state: brighter and fills upper half.
-    // Chatting: dimmer and pulled to upper third so the conversation reads.
+    // Ambient light stays behind the text; the companion has its own space.
     var presenceBackground: some View {
-        let empty = store.messages.isEmpty
-        // ATENÇÃO: cada camada tem a SUA opacidade. Antes havia um único
-        // `.opacity(empty ? 0.9 : 0.28)` no retorno da propriedade; herdá-lo deixaria
-        // o primordial a 28% justamente enquanto se lê — o efeito "fantasma".
-        return ZStack {
-            // Atrás: a aurora continua (foi construída de propósito e o usuário gosta
-            // dela), mas rebaixada a cenário do cenário para não virar sopa visual.
-            AuroraPresence(
-                breath: breath,
-                weather: weather,
-                isStreaming: store.isStreaming,
-                size: empty ? .greeter : .header
-            )
-            .opacity(empty ? 0.55 : 0.16)
-            .animation(.easeOut(duration: 0.35), value: empty)
-
-            // Na frente: o bicho. Máscara radial e curva própria de opacidade vivem
-            // dentro de PrimordialPresence.
-            PrimordialPresence(
-                state: presenceState,
-                breath: breath,
-                sky: weather?.band ?? .calm
-            )
-            .opacity(empty ? 0.95 : 0.55)
-            .animation(.easeOut(duration: 0.35), value: empty)
-        }
+        AuroraPresence(
+            breath: breath,
+            weather: weather,
+            isStreaming: store.isStreaming,
+            size: store.messages.isEmpty ? .greeter : .header
+        )
+        .opacity(store.messages.isEmpty ? 0.32 : 0.10)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.35), value: store.messages.isEmpty)
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var companionPortrait: some View {
+        PrimordialPresence(
+            state: presenceState,
+            breath: breath,
+            sky: weather?.band ?? .calm
+        )
+        .accessibilityHidden(true)
     }
 
     // Top-right "novo" button — clears the conversation thread. Floats over the
@@ -186,7 +194,7 @@ extension ChatScreen {
     private func bodyChip(_ text: String, system: String) -> some View {
         HStack(spacing: 4) {
             Image(systemName: system)
-                .font(.system(size: 10, weight: .medium))
+                .font(BeagleFont.caption2.font.weight(.medium))
             Text(text)
                 .font(BeagleFont.caption2.font.weight(.medium))
         }
@@ -233,39 +241,78 @@ extension ChatScreen {
             VStack(alignment: .leading, spacing: BeagleSpacing.xs) {
                 HStack(spacing: BeagleSpacing.xxs) {
                     Text("ENQUANTO VOCÊ NÃO ESTAVA")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .tracking(1.3)
+                        .font(BeagleFont.caption2.font.weight(.semibold))
+                        .tracking(1.1)
                         .foregroundStyle(MessageBubble.marcaAmbar.opacity(0.85))
                     Spacer(minLength: 0)
                     Button {
                         withAnimation(BeagleMotion.snappy) { chegada.dispensar() }
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(BeagleTheme.textTertiary)
-                            .padding(6)
+                            .font(BeagleFont.caption.font.weight(.semibold))
+                            .foregroundStyle(BeagleTheme.textSecondary)
+                            // 44pt hit area (HIG minimum); the glyph stays small.
+                            .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .padding(.vertical, -BeagleSpacing.sm)   // don't let the hit area inflate the row
                     .accessibilityLabel("Dispensar")
                 }
-                MarkdownText(
-                    text: chegadaAberta ? chegada.textoCompleto : chegada.texto,
-                    inkColor: BeagleTheme.companionInk.opacity(0.92),
-                    bodyFont: .system(.callout, design: .serif),
-                    lineSpacingPt: 5.5
-                )
-                if chegada.temMais {
+                // Compact by design: three lines of the Elevator. The full synthesis (~11k
+                // chars) opens in its own sheet instead of expanding inside the chat, where it
+                // used to push the conversation four screens down.
+                Button {
+                    activeSheet = .arrival
+                } label: {
+                    Text(Self.inlineMarkdown(chegada.texto))
+                        .font(.system(.callout, design: .serif))
+                        .foregroundStyle(BeagleTheme.companionInk.opacity(0.92))
+                        .lineSpacing(4)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Abre a síntese completa")
+
+                if let proximo = chegada.proximoMovimento {
                     Button {
-                        withAnimation(BeagleMotion.snappy) { chegadaAberta.toggle() }
+                        // Hands the move to the composer — never sends on his behalf.
+                        draft = "Vamos ao próximo movimento: \(proximo)"
                     } label: {
-                        Text(chegadaAberta ? "menos" : "o resto")
-                            .font(BeagleFont.caption2.font)
+                        HStack(alignment: .firstTextBaseline, spacing: BeagleSpacing.xxs) {
+                            Image(systemName: "arrow.right")
+                                .font(BeagleFont.footnote.font.weight(.semibold))
+                            Text(proximo)
+                                .font(BeagleFont.footnote.font.weight(.medium))
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .foregroundStyle(BeagleTheme.truthObserved)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Próximo movimento: \(proximo)")
+                    .accessibilityHint("Coloca no campo de mensagem, sem enviar")
+                }
+
+                // Always offered: the line above is cut at three lines, so even the Elevator
+                // alone can have more to read.
+                if !chegada.textoCompleto.isEmpty {
+                    Button {
+                        activeSheet = .arrival
+                    } label: {
+                        Text("ler tudo")
+                            .font(BeagleFont.footnote.font.weight(.medium))
                             .foregroundStyle(MessageBubble.marcaAmbar.opacity(0.9))
-                            .padding(.vertical, 4)
+                            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("chat.arrival.readAllButton")
                 }
             }
             .padding(.leading, BeagleSpacing.sm)
@@ -279,6 +326,13 @@ extension ChatScreen {
             .frame(maxWidth: 620, alignment: .leading)
             .transition(.opacity.combined(with: .move(edge: .top)))
         }
+    }
+
+    /// Inline emphasis (bold/italic/links) for the compact arrival line; block syntax is
+    /// already stripped by `ArrivalStore.soElevator`. Falls back to the raw text.
+    static func inlineMarkdown(_ text: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
     }
 
     var conversation: some View {
@@ -309,17 +363,22 @@ extension ChatScreen {
                                 .padding(.leading, BeagleSpacing.xs)
                                 .transition(.opacity)
                         }
-                        // clearance so the floating composer + live voice bar never cover the last line
-                        Color.clear.frame(height: liveVoice.isActive ? 136 : 72).id(Self.bottomAnchor)
+                        // The safe-area inset reserves the composer; this is only breathing room.
+                        Color.clear.frame(height: BeagleSpacing.sm).id(Self.bottomAnchor)
                     }
                     .padding(.horizontal, BeagleSpacing.md)
                     .padding(.top, BeagleSpacing.md)
-                    .frame(maxWidth: .infinity, minHeight: 0, alignment: .bottom)
+                    .frame(maxWidth: 760, alignment: .bottom)
+                    .frame(maxWidth: .infinity, alignment: .bottom)
                     .animation(.easeOut(duration: 0.25), value: store.messages.count)
                 }
                 .defaultScrollAnchor(.bottom)   // recent messages hug the composer; void goes up top
                 .scrollDismissesKeyboard(.interactively)
-                // Direction-based chrome melt + tail proximity tracking (R3).
+                // Top: hard (frosted) edge — with .soft, large serif text bled through and collided
+                // with the bar subtitle. Bottom: soft fade into the composer.
+                .scrollEdgeEffectStyle(.hard, for: .top)
+                .scrollEdgeEffectStyle(.soft, for: .bottom)
+                // Smart tail proximity tracking (R3).
                 .onScrollGeometryChange(for: ConversationScrollPolicy.Metrics.self) { geo in
                     let isScrollable = geo.contentSize.height > geo.containerSize.height + 24
                     let distance = ConversationScrollPolicy.distanceFromBottom(
@@ -341,32 +400,6 @@ extension ChatScreen {
                         oldMetrics: oldMetrics,
                         newMetrics: newMetrics
                     )
-                    // Ignore programmatic offset jumps caused by keyboard appearance/dismissal
-                    // or orientation changes resizing the scroll container.
-                    if abs(newMetrics.containerHeight - oldMetrics.containerHeight) > 1 {
-                        scrollAccum = 0
-                        return
-                    }
-                    if !newMetrics.isScrollable || newMetrics.offsetY <= 12 {
-                        if topBarHidden {
-                            withAnimation(.easeOut(duration: 0.3)) { topBarHidden = false }
-                        }
-                        scrollAccum = 0
-                        return
-                    }
-                    let delta = newMetrics.offsetY - oldMetrics.offsetY
-                    guard abs(delta) > 0.5 else { return }     // ignore noise
-                    // Reset the accumulator on a direction change so a deliberate gesture in one
-                    // direction is what counts — not net drift.
-                    if (delta > 0) != (scrollAccum > 0) { scrollAccum = 0 }
-                    scrollAccum += delta
-                    if scrollAccum > 60, !topBarHidden {
-                        withAnimation(.easeOut(duration: 0.4)) { topBarHidden = true }
-                        scrollAccum = 0
-                    } else if scrollAccum < -40, topBarHidden {
-                        withAnimation(.easeOut(duration: 0.4)) { topBarHidden = false }
-                        scrollAccum = 0
-                    }
                 }
                 .onChange(of: store.messages.last?.content) { _, _ in
                     let isUser = store.messages.last?.role == .user
@@ -391,8 +424,6 @@ extension ChatScreen {
                             proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
                         }
                     }
-                    // A fresh turn brings the bar back so the title/controls are always reachable.
-                    if topBarHidden { withAnimation(.easeOut(duration: 0.28)) { topBarHidden = false } }
                 }
 
                 if !scrollFollowState.isNearBottom {
@@ -403,14 +434,13 @@ extension ChatScreen {
                         }
                     }
                     .padding(.trailing, BeagleSpacing.md)
-                    .padding(.bottom, liveVoice.isActive ? 144 : 84)
+                    .padding(.bottom, BeagleSpacing.sm)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .animation(.easeOut(duration: 0.2), value: scrollFollowState.isNearBottom)
         }
     }
-
     private func scrollToBottomButton(hasUnread: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
@@ -472,77 +502,102 @@ extension ChatScreen {
 
     var greeting: some View {
         let story = BodyStory.opening(physioSnapshot, hour: Calendar.current.component(.hour, from: Date()))
-        return VStack(spacing: BeagleSpacing.md) {
+        return VStack(spacing: BeagleSpacing.lg) {
+            companionPortrait
+                .frame(width: 200, height: 170)
+                .clipShape(RoundedRectangle(cornerRadius: 48))
+
             VStack(spacing: BeagleSpacing.sm) {
                 Text(story.line)
-                    .font(BeagleFont.title2.font)
-                    .fontWeight(.semibold)
+                    .font(.system(.title2, design: .serif).weight(.medium))
                     .foregroundStyle(BeagleTheme.companionInk)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(2)
+                    .accessibilityAddTraits(.isHeader)
                 Text(story.follow)
                     .font(BeagleFont.callout.font)
                     .foregroundStyle(BeagleTheme.textSecondary)
-                    .multilineTextAlignment(.center)
             }
-            .padding(.horizontal, BeagleSpacing.xl)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
 
+            resumeConversation
             quickLaunchCapsules
         }
+        .padding(.horizontal, BeagleSpacing.lg)
+        .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
+        .accessibilityIdentifier("chat.welcome")
+    }
+
+    @ViewBuilder
+    private var resumeConversation: some View {
+        // History is pinned-first; resuming must use recency instead of pin order.
+        if let recent = store.conversations()
+            .filter({ $0.id != store.currentConversationId && !($0.title ?? "").isEmpty })
+            .max(by: { $0.updatedAt < $1.updatedAt }) {
+            Button {
+                voz.parar()
+                store.switchTo(conversationId: recent.id)
+            } label: {
+                HStack(spacing: BeagleSpacing.sm) {
+                    Image(systemName: "arrow.uturn.backward")
+                        .foregroundStyle(BeagleTheme.auroraTeal)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Retomar conversa")
+                            .font(.caption)
+                            .foregroundStyle(BeagleTheme.textSecondary)
+                        Text(recent.displayTitle)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(BeagleTheme.companionInk)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(BeagleTheme.textSecondary)
+                }
+                .padding(BeagleSpacing.md)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .background(BeagleTheme.companionInk.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
+                .contentShape(RoundedRectangle(cornerRadius: 18))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("chat.welcome.resumeButton")
+        }
     }
 
     private var quickLaunchCapsules: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: BeagleSpacing.xs + 2) {
-                if let onOpenDailySynthesis {
-                    quickLaunchChip(
-                        title: DailyBriefingBuilder.cachedTodaySynthesis() != nil ? "Síntese pronta" : "Síntese matinal",
-                        systemImage: "sun.horizon.fill",
-                        tint: BeagleTheme.postureWarm,
-                        action: onOpenDailySynthesis
-                    )
-                }
-
-                if let onOpenDeepExploration {
-                    quickLaunchChip(
-                        title: "Modo Fundo",
-                        systemImage: "scope",
-                        tint: BeagleTheme.truthRemembered,
-                        action: onOpenDeepExploration
-                    )
-                }
-
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: BeagleSpacing.sm)], spacing: BeagleSpacing.sm) {
+            if let onOpenDailySynthesis {
                 quickLaunchChip(
-                    title: liveVoice.isActive ? "Voz ativa" : "Voz mãos-livres",
-                    systemImage: "waveform.badge.mic",
-                    tint: BeagleTheme.truthObserved
-                ) {
-                    Task {
-                        if liveVoice.isActive {
-                            endLiveVoiceSession()
-                        } else {
-                            await startLiveVoiceSession()
-                        }
+                    title: DailyBriefingBuilder.cachedTodaySynthesis() != nil ? "Síntese pronta" : "Síntese matinal",
+                    systemImage: "sun.horizon.fill",
+                    tint: BeagleTheme.postureWarm,
+                    action: onOpenDailySynthesis
+                )
+            }
+            if let onOpenDeepExploration {
+                quickLaunchChip(
+                    title: "Explorar uma ideia",
+                    systemImage: "scope",
+                    tint: BeagleTheme.truthRemembered,
+                    action: onOpenDeepExploration
+                )
+            }
+            quickLaunchChip(
+                title: liveVoice.isActive ? "Encerrar voz" : "Conversar por voz",
+                systemImage: "waveform",
+                tint: BeagleTheme.truthObserved
+            ) {
+                Task {
+                    if liveVoice.isActive {
+                        endLiveVoiceSession()
+                    } else {
+                        await startLiveVoiceSession()
                     }
                 }
-
-                if let onOpenData {
-                    let kpLabel: String = {
-                        if let kp = weather?.kp {
-                            return String(format: "Agora · Kp %.1f", kp)
-                        }
-                        return "Agora · Corpo & Céu"
-                    }()
-                    quickLaunchChip(
-                        title: kpLabel,
-                        systemImage: "sparkles",
-                        tint: BeagleTheme.auroraTeal,
-                        action: onOpenData
-                    )
-                }
             }
-            .padding(.horizontal, BeagleSpacing.lg)
         }
     }
 
@@ -558,19 +613,22 @@ extension ChatScreen {
             #endif
             action()
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: BeagleSpacing.xs) {
                 Image(systemName: systemImage)
-                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(tint)
+                    .accessibilityHidden(true)
                 Text(title)
-                    .font(BeagleFont.caption.font.weight(.medium))
-                    .foregroundStyle(BeagleTheme.companionInk.opacity(0.9))
+                    .foregroundStyle(BeagleTheme.companionInk)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 13)
-            .padding(.vertical, 8)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(tint.opacity(0.28), lineWidth: 0.75))
-            .contentShape(Capsule())
+            .font(.subheadline)
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, BeagleSpacing.sm)
+            .padding(.vertical, BeagleSpacing.xs)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(BeagleTheme.companionInk.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(tint.opacity(0.20), lineWidth: 0.5))
+            .contentShape(RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
     }
@@ -626,6 +684,4 @@ extension ChatScreen {
     }
 
     private static let bottomAnchor = "companion.chat.bottom"
-
-
 }

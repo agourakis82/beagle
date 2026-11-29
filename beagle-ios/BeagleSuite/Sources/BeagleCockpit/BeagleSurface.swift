@@ -54,6 +54,7 @@ struct BeagleSurface: View {
         case work  // agent deck (WorkView) — was iPad-sidebar-only until this session's audit
         case dailySynthesis  // Síntese Matinal Diária (GPT-6.2 Astra × Fisioma × Céu × Agenda)
         case deepExploration // Modo Fundo (DeepExplorationView) — target for beagle://fundo Live Activity tap
+        case presence  // Presença — behind the avatar: his signals, "o que eu lembro de ti", tools
 
         var id: String {
             switch self {
@@ -74,6 +75,10 @@ struct BeagleSurface: View {
             }
         }
     }
+
+    /// Destination chosen inside Presença, presented only after that sheet has finished
+    /// dismissing — swapping `activeSheet` while a sheet is up races the dismissal.
+    @State private var pendingSurfaceSheet: SurfaceSheet?
 
     var body: some View {
         surfaceRoot
@@ -113,7 +118,12 @@ struct BeagleSurface: View {
             .onChange(of: conversation.messages.count) {
                 runMetacognitiveCheck()
             }
-            .sheet(item: $activeSheet) { sheet in
+            .sheet(item: $activeSheet, onDismiss: {
+                if let next = pendingSurfaceSheet {
+                    pendingSurfaceSheet = nil
+                    activeSheet = next
+                }
+            }) { sheet in
                 surfaceSheet(sheet)
             }
             .onChange(of: exocortex.home.mode) { oldValue, newValue in
@@ -169,12 +179,7 @@ struct BeagleSurface: View {
                 weather: spaceWeather.latest,
                 posture: physio.cognitivePosture,
                 onOpenSettings: { activeSheet = .settings },
-                onOpenProject: { activeSheet = .projectPicker },
-                onOpenData: { activeSheet = .agora },
-                onOpenMemory: { activeSheet = .memory },
-                onOpenDreamInsights: { activeSheet = .dreamInsights },
-                unreadDreamInsightCount: DreamSynthesisEngine.shared.unreadCount,
-                onOpenWork: { activeSheet = .work },
+                onOpenPresence: { activeSheet = .presence },
                 onOpenDailySynthesis: { activeSheet = .dailySynthesis },
                 onOpenDeepExploration: { activeSheet = .deepExploration }
             )
@@ -246,6 +251,12 @@ struct BeagleSurface: View {
             )
         case .deepExploration:
             deepExplorationSheet
+        case .presence:
+            PresenceHubSheet(
+                signals: presenceSignals,
+                unreadDreamInsightCount: DreamSynthesisEngine.shared.unreadCount,
+                onSelect: { pendingSurfaceSheet = $0 }
+            )
         }
     }
 
@@ -266,7 +277,7 @@ struct BeagleSurface: View {
             DreamInsightsView()
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") { activeSheet = nil }
+                        Button("Fechar") { activeSheet = nil }
                             .accessibilityIdentifier("surface.dreamInsights.doneButton")
                     }
                 }
@@ -290,8 +301,20 @@ struct BeagleSurface: View {
             ModelSettingsView()
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") { activeSheet = nil }
+                        Button("Fechar") { activeSheet = nil }
                             .accessibilityIdentifier("surface.settings.doneButton")
+                    }
+                    // Operator tooling lives here, not on his surface: the Memory Lens console
+                    // (evidence, truth, bench, contradictions) is diagnostics, not a user screen.
+                    ToolbarItem(placement: .primaryAction) {
+                        NavigationLink {
+                            MemoryLensSheet(exocortex: exocortex, activeProjectSlug: activeSlug)
+                        } label: {
+                            // Named "Memory Lens", not "Diagnóstico": ModelSettingsView already
+                            // has a Diagnóstico screen (settings.diagnosticsLink).
+                            Label("Memory Lens", systemImage: "scope")
+                        }
+                        .accessibilityIdentifier("surface.settings.memoryLensButton")
                     }
                 }
         }
@@ -302,7 +325,7 @@ struct BeagleSurface: View {
             CognitiveStateView()
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") { activeSheet = nil }
+                        Button("Fechar") { activeSheet = nil }
                     }
                 }
         }
@@ -339,7 +362,7 @@ struct BeagleSurface: View {
             MemoryLensSheet(exocortex: exocortex, activeProjectSlug: activeSlug)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") { activeSheet = nil }
+                        Button("Fechar") { activeSheet = nil }
                     }
                 }
         }
@@ -350,7 +373,7 @@ struct BeagleSurface: View {
             OriginObservatorySheet(lineage: originLineage)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") { activeSheet = nil }
+                        Button("Fechar") { activeSheet = nil }
                     }
                 }
         }
@@ -365,7 +388,7 @@ struct BeagleSurface: View {
             )
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { activeSheet = nil }
+                    Button("Fechar") { activeSheet = nil }
                 }
             }
         }
@@ -376,7 +399,7 @@ struct BeagleSurface: View {
             ThoughtCaptureView(sharedConversation: conversation)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") { activeSheet = nil }
+                        Button("Fechar") { activeSheet = nil }
                     }
                 }
         }
@@ -515,6 +538,17 @@ struct BeagleSurface: View {
                     role: .assistant,
                     content: "Faz sentido. Você dormiu leve e o coração andou tenso essa noite — às vezes o corpo sente antes da gente entender. Quer me contar como foi a noite?",
                     source: "physiome"
+                ),
+            ])
+        } else if ProcessInfo.processInfo.arguments.contains("--demo-floor") {
+            // A turn that fell to the local floor, to verify the failure chip without
+            // actually breaking the network.
+            conversation.seedPreviewConversation([
+                ChatMessage(role: .user, content: "Me lembra do que combinamos ontem?"),
+                ChatMessage(
+                    role: .assistant,
+                    content: PisoLocal.frase(.servidorMudo),
+                    source: PisoLocal.fonte(.servidorMudo)
                 ),
             ])
         } else if ProcessInfo.processInfo.arguments.contains("--demo-chat") {
