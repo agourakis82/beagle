@@ -71,6 +71,23 @@ test("standard search and fetch tools are exposed for hosted connectors", () => 
     }
 });
 
+test("MCP_DISABLED_TOOLS withdraws tools from list and call lookup", () => {
+    const previousDisabled = process.env.MCP_DISABLED_TOOLS;
+    process.env.MCP_DISABLED_TOOLS = " beagle_memory_engine_status ,beagle_dreamcycle_status,,";
+    try {
+        const names = new Set(defineTools({} as BeagleClient).map((tool) => tool.name));
+        assert.ok(!names.has("beagle_memory_engine_status"));
+        assert.ok(!names.has("beagle_dreamcycle_status"));
+        assert.ok(names.has("search"));
+    } finally {
+        if (previousDisabled === undefined) {
+            delete process.env.MCP_DISABLED_TOOLS;
+        } else {
+            process.env.MCP_DISABLED_TOOLS = previousDisabled;
+        }
+    }
+});
+
 test("tool manifest changes require review artifacts", () => {
     const previousSurface = process.env.MCP_TOOL_SURFACE;
     process.env.MCP_TOOL_SURFACE = "trusted_full";
