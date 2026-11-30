@@ -63,6 +63,22 @@ Use Slurm when the task is about:
 - accounting
 - queue semantics
 
+## Cluster Compute, Storage & Accelerator Reference (2026-11-30)
+
+- **Partitions & Nodes (`MpiDefault=pmix`, `PropagateResourceLimitsExcept=MEMLOCK` -> `ulimit -l = unlimited`):**
+  - `cpu-hpc` (`OverSubscribe=NO DefMemPerCPU=2048`): `dl380p-dl380p-proxmox` (`96` CPUs, `102400M`, `16Gi` `/dev/shm`), `dl380-dl380-proxmox` (`96` CPUs, `96000M`, `16Gi` `/dev/shm`), `gpuorangefs-multi-r740-proxmox` (`128` CPUs, `307200M`, `32Gi` `/dev/shm`). Note: `cpu-ops` (`t560-proxmox`) is hardware-drained; always submit heavy CPU work to `cpu-hpc`.
+  - `gpu-orangefs` (`OverSubscribe=NO DefMemPerCPU=4096`):
+    - `gpuorangefs-5860-proxmox`: `--gres=gpu:rtx4000ada:1` (`163840M`, NUMA 0 `0-11`, `16Gi` `/dev/shm`)
+    - `gpuorangefs-r770-proxmox`: `--gres=gpu:l4:1` (`57344M`, NUMA 1 odd cores `1,3..127`, `8Gi` `/dev/shm`)
+    - `gpuorangefs-multi-r740-proxmox`: `--gres=gpu:a5000:1` (NUMA 0 even) & `--gres=gpu:quadro_rtx_8000:1` (NUMA 1 odd) (`307200M`, `32Gi` `/dev/shm`)
+    - `gpuorangefs-multi-spark-8e54`, `gpuorangefs-multi-spark-3c59`: `--gres=gpu:gb10:1` (`124608M` each, ARM64 Grace Blackwell)
+  - `spark-pair`: `gpuorangefs-multi-spark-8e54` + `gpuorangefs-multi-spark-3c59` (ARM64, `200G` RoCE `rocep1s0f1` `109.02 Gb/s` peak RDMA, `--mpi=pmix`, native `gcc 13.3.0`/`g++`/`make`/`numactl`/`ib_write_bw`, `4.5 TiB` kernel CephFS `/orangefs/training`).
+  - `fpga`: `dl380-dl380-proxmox` (NUMA 1 `24-47,72-95`): `--gres=fpga:u250:1` (Xilinx Alveo U250, XRT `2.23.0` via `TaskProlog`) & `--gres=gpu:radeon:1`.
+- **QOS Hierarchy (`sacctmgr`):** `burst` (`300`, `cpu=256,mem=512G,gres/gpu=4..6`) > `gpuorangefs` (`200`) > `selfcompile` (`150`) > `cpuops` (`100`, `cpu=256,mem=400G`) > `normal` (`50`) > `long` (`25`) > `serving` (`5`).
+- **`[GPU-GUARD]` & `TaskProlog`:** `prolog-90-dcgm.sh` rejects Slurm GPU jobs when K8s/host inference holds `> 4096 MiB` VRAM (`r740`, `spark-3c59`); `TaskProlog=/usr/local/bin/darwin-task-prolog.sh` sets `OMP/OPENBLAS/MKL_NUM_THREADS`, XRT `PATH`, `UCX_WARN_UNUSED_ENV_VARS=n`, `NCCL_IB_DISABLE=0`.
+- **3-Tier Storage:** `/dev/shm` = genuine RAM `tmpfs` (`8–32 GiB`, Epilog-cleaned); `/tmp` & `/scratch` = node-local NVMe (Epilog-cleaned); `/orangefs/training` = `4.5 TiB` kernel CephFS across all workers.
+- **Kueue (`ClusterQueue/sounio-hpc`):** `cpu-any` (`384 CPU / 1024Gi`), `cpu-batch-r770` (`64 / 256Gi`), `cpu-tas` (`64 / 256Gi`), `gpu-any` (`6`), `gpu-l4` (`1`), `gpu-rtx-4000-ada` (`1`), `gpu-rtx-a5000` (`2`), `gpu-quadro-rtx-8000` (`1`), `gpu-gb10` (`2`), `fpga-u250`.
+
 ## Current control-plane truths
 
 These are the truths agents should not casually fight:

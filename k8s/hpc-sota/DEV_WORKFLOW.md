@@ -67,7 +67,7 @@ Follow these rules unless you are intentionally changing the platform:
    - pod `emptyDir`
    - local NVMe
 5. For new jobs, write locally first and then promote durable artifacts to OrangeFS.
-6. Treat the current `slurmdbd` backend on `t560` as the source of truth until a cutover is explicitly completed.
+6. Treat externalized K8s MariaDB (`slurm-pilot-mariadb-ext` via `slurmdbd-mariadb-ext.darwin.lan`) as the live `slurmdbd` accounting backend, with host-local MariaDB on `t560` + `/orangefs/training` dumps as the rollback guardrail.
 7. If end-of-job writes to OrangeFS are flaky, prefer `worker_local + fetch` over forcing persistence in place.
 8. If a node shows pod-level dataplane faults, quarantine it from the workload lane instead of letting the scheduler keep rediscovering the failure.
 9. Treat `sbcast` as a supported but newer lane on this Slurm path.
@@ -165,8 +165,8 @@ Healthy means:
 - `t560-proxmox` is free of kubelet `DiskPressure`
 - `slurm-pilot` pods are `Running`
 - `scontrol ping` is `UP`
-- `sinfo` shows `gpu-orangefs` and `cpu-ops`
-- OrangeFS mount is visible on `t560`
+- `sinfo` shows `cpu-hpc`, `gpu-orangefs`, `spark-pair`, and `fpga` (`cpu-ops` on `t560` is intentionally hardware-drained)
+- Shared `4.5 TiB` CephFS (`/orangefs/training`) is mounted cleanly across `slurmd` workers (`lab_orangefs_status`)
 
 For the sovereign public/private shell surfaces, the current mechanical checks
 are:
@@ -389,8 +389,9 @@ These are the current known-good submit scripts:
     failure-isolated recovery path
   - still prefer `embedded` as the default unless you explicitly want the
     `sbcast` path
-6. The external K8s MariaDB backend for `slurmdbd` is not the source of truth yet.
-   - The working accounting backend is still the host-local MariaDB on `t560`.
+6. The live `slurmdbd` backend is externalized K8s MariaDB (`slurm-pilot-mariadb-ext`); host-local MariaDB on `t560` remains only as the rollback guardrail and daily backup source.
+7. `/dev/shm` is genuine RAM `tmpfs` (`8–32 GiB`, Epilog-cleaned), `/tmp` and `/scratch` stay on node-local NVMe, and `/orangefs/training` is backed by `4.5 TiB` kernel CephFS across Slurm workers (including DGX Spark).
+8. Check `/home/devsounio/beagle/k8s/hpc-sota/ops/gpu-lease status` before scheduling GPUs; Prolog `[GPU-GUARD]` blocks Slurm GPU contention against active K8s/host inference (`r740`, `spark-3c59`).
 7. The CuPy-based GPU compute proof is not the recommended path right now.
    - Use the PyTorch proof script instead:
    - [64-submit-plruntime-torch-gpucompute.sh](/home/devsounio/beagle/k8s/hpc-sota/slurm-pilot/scripts/64-submit-plruntime-torch-gpucompute.sh)

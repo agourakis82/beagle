@@ -563,13 +563,12 @@ data:
                 nss_synced += 1
         metrics["nss_and_taskprolog_synced"] = nss_synced
 
-        # 11. Auto-verify & heal Spark /orangefs/training CephFS mount and ARM64 HPC/RDMA toolchain
+        # 11. Auto-verify & heal /orangefs/training CephFS mount on all active workers + Spark ARM64 toolchain
         import base64
         ceph_secret_b64 = ""
+        worker_cephfs = {}
         spark_runtime = {}
         for host, wpod in sorted(running_workers_by_host.items()):
-            if not host.startswith("spark-"):
-                continue
             chk_mount = kexec(wpod, "slurmd", [
                 "sh", "-c",
                 "grep -qE ' /orangefs/training (ceph|fuse\\.ceph-fuse) ' /proc/mounts && "
@@ -601,47 +600,51 @@ data:
                 ], timeout=30)
                 mtype = heal_mount.stdout.strip() if heal_mount.returncode == 0 else "failed"
             else:
-                type_res = kexec(wpod, "slurmd", ["sh", "-c", "awk '$2==\"/orangefs/training\"{print $3; exit}' /proc/mounts"], timeout=10)
+                type_res = kexec(wpod, "slurmd", ["sh", "-c", "awk '$2==\"/orangefs/training\"{t=$3} END{if(t) print t}' /proc/mounts"], timeout=10)
                 mtype = type_res.stdout.strip() if type_res.returncode == 0 else "mounted"
 
+            worker_cephfs[host] = mtype or "failed"
             if not mtype or mtype == "failed":
+                alert_name = "ClusterOpsSparkCephFSDown" if host.startswith("spark-") else "ClusterOpsWorkerCephFSDown"
                 alerts.append({
-                    "name": "ClusterOpsSparkCephFSDown",
+                    "name": alert_name,
                     "severity": "critical",
                     "labels": {"host": host, "pod": wpod},
-                    "summary": f"Spark /orangefs/training CephFS mount failed on {host}",
+                    "summary": f"Worker /orangefs/training CephFS mount failed on {host}",
                     "description": f"Pod {wpod} does not have active ceph/ceph-fuse mount on /orangefs/training",
                 })
 
-            tc_res = kexec(wpod, "slurmd", [
-                "sh", "-c",
-                "for b in gcc g++ make numactl ib_write_bw; do command -v $b >/dev/null 2>&1 || exit 1; done; echo OK"
-            ], timeout=15)
-            tc_state = tc_res.stdout.strip() if tc_res.returncode == 0 else "MISSING"
-            if tc_state != "OK":
-                kexec(wpod, "slurmd", [
-                    "sh", "-c",
-                    "export DEBIAN_FRONTEND=noninteractive; "
-                    "if [ -f /etc/apt/sources.list.d/ubuntu.sources ] && ! grep -q universe /etc/apt/sources.list.d/ubuntu.sources; then "
-                    "  sed -i 's/^Components: main.*/Components: main universe restricted multiverse/' /etc/apt/sources.list.d/ubuntu.sources || true; "
-                    "fi; apt-get update -qq && "
-                    "apt-get install -y --no-install-recommends gcc g++ libc6-dev make numactl rdma-core ibverbs-utils perftest libibverbs-dev && "
-                    "(apt-get install -y --no-install-recommends ceph-fuse || true)"
-                ], timeout=120)
-                tc_rechk = kexec(wpod, "slurmd", [
+            if host.startswith("spark-"):
+                tc_res = kexec(wpod, "slurmd", [
                     "sh", "-c",
                     "for b in gcc g++ make numactl ib_write_bw; do command -v $b >/dev/null 2>&1 || exit 1; done; echo OK"
                 ], timeout=15)
-                tc_state = tc_rechk.stdout.strip() if tc_rechk.returncode == 0 else "MISSING"
+                tc_state = tc_res.stdout.strip() if tc_res.returncode == 0 else "MISSING"
                 if tc_state != "OK":
-                    alerts.append({
-                        "name": "ClusterOpsSparkToolchainMissing",
-                        "severity": "warning",
-                        "labels": {"host": host, "pod": wpod},
-                        "summary": f"Spark HPC/RDMA toolchain missing on {host}",
-                        "description": f"gcc/g++/make/numactl/ib_write_bw missing in {wpod}",
-                    })
-            spark_runtime[host] = {"cephfs": mtype or "failed", "toolchain": tc_state}
+                    kexec(wpod, "slurmd", [
+                        "sh", "-c",
+                        "export DEBIAN_FRONTEND=noninteractive; "
+                        "if [ -f /etc/apt/sources.list.d/ubuntu.sources ] && ! grep -q universe /etc/apt/sources.list.d/ubuntu.sources; then "
+                        "  sed -i 's/^Components: main.*/Components: main universe restricted multiverse/' /etc/apt/sources.list.d/ubuntu.sources || true; "
+                        "fi; apt-get update -qq && "
+                        "apt-get install -y --no-install-recommends gcc g++ libc6-dev make numactl rdma-core ibverbs-utils perftest libibverbs-dev && "
+                        "(apt-get install -y --no-install-recommends ceph-fuse || true)"
+                    ], timeout=120)
+                    tc_rechk = kexec(wpod, "slurmd", [
+                        "sh", "-c",
+                        "for b in gcc g++ make numactl ib_write_bw; do command -v $b >/dev/null 2>&1 || exit 1; done; echo OK"
+                    ], timeout=15)
+                    tc_state = tc_rechk.stdout.strip() if tc_rechk.returncode == 0 else "MISSING"
+                    if tc_state != "OK":
+                        alerts.append({
+                            "name": "ClusterOpsSparkToolchainMissing",
+                            "severity": "warning",
+                            "labels": {"host": host, "pod": wpod},
+                            "summary": f"Spark HPC/RDMA toolchain missing on {host}",
+                            "description": f"gcc/g++/make/numactl/ib_write_bw missing in {wpod}",
+                        })
+                spark_runtime[host] = {"cephfs": mtype or "failed", "toolchain": tc_state}
+        metrics["worker_cephfs"] = worker_cephfs
         metrics["spark_runtime"] = spark_runtime
 
         state["last_run"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")

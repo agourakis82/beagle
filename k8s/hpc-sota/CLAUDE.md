@@ -20,11 +20,11 @@ Use one of these lanes on purpose:
    - distributed training
    - OrangeFS for datasets and checkpoints
 2. Slurm lane
-   - HPC batch
-   - `PBPK`
-   - `omics`
-   - `pl-runtime`
-   - QoS and accounting
+   - HPC batch (`cpu-hpc` for heavy CPU on `dl380`/`dl380p`/`r740`; do not use drained `cpu-ops`)
+   - `PBPK`, `omics`, `pl-runtime`, `fpga` (`--gres=fpga:u250:1`), `spark-pair` (ARM64 `gb10` RoCE `109 Gb/s` + PMIx + native `gcc`/`ib_write_bw`)
+   - Typed GPU GRES (`gpu:rtx4000ada:1`, `gpu:l4:1`, `gpu:a5000:1`, `gpu:quadro_rtx_8000:1`, `gpu:gb10:1`, `gpu:radeon:1`) after checking `./ops/gpu-lease status` (`[GPU-GUARD]` enforced in Prolog)
+   - QOS (`burst > gpuorangefs > selfcompile > cpuops > normal > long`) and `4.5 TiB` CephFS `/orangefs/training` + RAM `tmpfs` `/dev/shm` + NVMe `/scratch`
+   - Kueue `ClusterQueue/sounio-hpc` (`cpu-any` `384/1024Gi`, `gpu-any` `6`, plus per-SKU GPU/FPGA flavors)
 
 ## Default behavior
 

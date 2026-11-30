@@ -27,9 +27,17 @@ Working tracks:
 
 The current source of truth for Slurm accounting is:
 
-- host-local MariaDB on `t560`
+- externalized K8s MariaDB (`slurm-pilot-mariadb-ext` via `slurmdbd-mariadb-ext.darwin.lan`), with `t560` host-local MariaDB + CephFS mirror kept as rollback backup.
 
-Do not change that unless the task is explicitly about `slurmdbd` migration.
+Do not change that unless the task is explicitly about `slurmdbd` maintenance.
+
+## Partitions, Typed GRES, Storage & Kueue (`2026-11-30`)
+
+- **Partitions:** `cpu-hpc` (`dl380`, `dl380p`, `r740`; do not submit to hardware-drained `cpu-ops` on `t560`), `gpu-orangefs`, `spark-pair` (`spark-8e54`, `spark-3c59` ARM64 RoCE + PMIx + `gcc 13.3.0`), `fpga` (`dl380` Alveo U250).
+- **Typed GRES:** `gpu:rtx4000ada:1` (`5860`), `gpu:l4:1` (`r770`), `gpu:a5000:1` + `gpu:quadro_rtx_8000:1` (`r740`), `gpu:gb10:1` (`spark`), `gpu:radeon:1` + `fpga:u250:1` (`dl380`).
+- **QOS & Guardrails:** `burst` (`300`) > `gpuorangefs` (`200`) > `selfcompile` (`150`) > `cpuops` (`100`) > `normal` (`50`) > `long` (`25`). Check `./ops/gpu-lease status`; `[GPU-GUARD]` refuses GPU overlap with K8s/host inference.
+- **3-Tier Storage:** `/dev/shm` RAM `tmpfs` (`8–32 GiB`), `/tmp` & `/scratch` local NVMe, `/orangefs/training` `4.5 TiB` kernel CephFS.
+- **Kueue (`ClusterQueue/sounio-hpc`):** `cpu-any` (`384 CPU / 1024Gi`), `gpu-any` (`6`), `gpu-l4`, `gpu-rtx-4000-ada`, `gpu-rtx-a5000` (`2`), `gpu-quadro-rtx-8000` (`1`), `gpu-gb10` (`2`), `fpga-u250`.
 
 ## How to operate
 
@@ -70,7 +78,7 @@ Use Kubernetes when the task is:
 3. Do not default to OrangeFS shared scratch.
 4. Do not run heavy Slurm GPU jobs and heavy K8s GPU jobs concurrently unless that contention is intentional.
 5. Do not touch the `slurmdbd` cutover path during unrelated work.
-6. If `t560` shows stale OrangeFS visibility, restart `orangefs-client-runtime.service` there instead of assuming data corruption.
+6. Treat `/orangefs/training` as `4.5 TiB` kernel CephFS across Slurm workers (legacy `orangefs-client-runtime.service` / `pvfs2` is retired); verify health via `lab_orangefs_status` and `CronJob/clusterops-health-watch`.
 
 ## Proven scripts
 
