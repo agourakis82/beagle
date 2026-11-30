@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import test from "node:test";
+import test, { afterEach, beforeEach } from "node:test";
 import { BeagleClient } from "./beagle-client.js";
 import { defineTools, McpTool } from "./tools/index.js";
 import {
@@ -9,9 +9,25 @@ import {
     validateToolDefinitions,
 } from "./tool-manifest.js";
 
-const TRUSTED_FULL_TOOL_COUNT = 81;
+const TRUSTED_FULL_TOOL_COUNT = 86;
 const TRUSTED_FULL_TOOL_MANIFEST_HASH =
-    "sha256:b0cbedcb784c3e8eb07ebd8f844775ec769c1dc7437ae530cc1f58e61962dabb";
+    "sha256:2f933c3d205f40a730797fdeb224b8e34f4b71f12072ef2fad025aa6e04fa75a";
+
+// Snapshot the full catalog, regardless of the deployment's active subset.
+const environmentKeys = ["MCP_DISABLED_TOOLS", "MCP_TOOL_SURFACE"] as const;
+let savedEnvironment: Record<string, string | undefined>;
+beforeEach(() => {
+    savedEnvironment = Object.fromEntries(environmentKeys.map(key => [key, process.env[key]]));
+    delete process.env.MCP_DISABLED_TOOLS;
+    process.env.MCP_TOOL_SURFACE = "trusted_full";
+});
+afterEach(() => {
+    for (const key of environmentKeys) {
+        const value = savedEnvironment[key];
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+    }
+});
 
 test("all MCP tools expose annotations, scopes, and risk levels", () => {
     const tools = defineTools({} as BeagleClient);
@@ -94,15 +110,22 @@ test("tool manifest changes require review artifacts", () => {
     try {
         const tools = defineTools({} as BeagleClient);
         const hash = computeToolManifestHash(tools);
-        const hints = JSON.parse(readFileSync("tool-hint-justifications.json", "utf8")) as {
-            tools: Record<string, unknown>;
+        const hints = JSON.parse(readFileSync(new URL("../tool-hint-justifications.json", import.meta.url), "utf8")) as {
+            tools: Record<string, { annotations: Record<string, boolean>; justifications: Record<string, string> }>;
         };
-        const changelog = readFileSync("tool-manifest-changelog.md", "utf8");
+        const changelog = readFileSync(new URL("../tool-manifest-changelog.md", import.meta.url), "utf8");
 
         assert.equal(hash, TRUSTED_FULL_TOOL_MANIFEST_HASH);
         assert.equal(Object.keys(hints.tools).length, tools.length);
         for (const tool of tools) {
-            assert.ok(hints.tools[tool.name], `${tool.name} has tool hint justification`);
+            const hint = hints.tools[tool.name];
+            assert.ok(hint, `${tool.name} has tool hint justification`);
+            for (const key of ["readOnlyHint", "openWorldHint", "destructiveHint"] as const) {
+                assert.equal(hint.annotations[key], tool.annotations?.[key], `${tool.name} ${key}`);
+            }
+            for (const key of ["read_only_justification", "open_world_justification", "destructive_justification"]) {
+                assert.ok(hint.justifications[key]?.trim(), `${tool.name} ${key}`);
+            }
         }
         assert.ok(changelog.includes(TRUSTED_FULL_TOOL_MANIFEST_HASH));
         assert.ok(changelog.includes(`Tool count: ${TRUSTED_FULL_TOOL_COUNT}`));

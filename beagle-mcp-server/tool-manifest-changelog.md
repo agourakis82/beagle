@@ -1,5 +1,15 @@
 # Beagle MCP Tool Manifest Changelog
 
+## Sounio inference catalog reconciliation
+
+- Tool count: 86
+- Tool manifest hash: `sha256:2f933c3d205f40a730797fdeb224b8e34f4b71f12072ef2fad025aa6e04fa75a`
+- Security profile: `sott-non-destructive-oauth-audited`
+- Records five existing computation-only tools: `sounio_smt_check`, `sounio_gum_propagate`, `sounio_causal_dsep`, `sounio_pcs_reason`, and `sounio_theorem_prove`.
+- Reviewed handlers POST typed inputs to the private Sounio inference service and return results; none exposes destructive actions or writes canonical memory.
+- Adds missing hint justifications; does not enable new tools or change runtime behavior.
+- Count and hash describe the full catalog. Deployments may expose a smaller subset through `MCP_DISABLED_TOOLS` and `MCP_TOOL_SURFACE`; tests isolate these settings.
+
 ## beagle-mcp-v3.6-cognitive-loop
 
 - Tool count: 81

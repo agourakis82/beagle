@@ -5,11 +5,15 @@ import { defineTools } from "./tools/index.js";
 import { defineResources } from "./resources.js";
 
 async function withDisabledTools(value: string, run: () => Promise<void>) {
+    const previousSurface = process.env.MCP_TOOL_SURFACE;
+    process.env.MCP_TOOL_SURFACE = "trusted_full";
     const previous = process.env.MCP_DISABLED_TOOLS;
     process.env.MCP_DISABLED_TOOLS = value;
     try {
         await run();
     } finally {
+        if (previousSurface === undefined) delete process.env.MCP_TOOL_SURFACE;
+        else process.env.MCP_TOOL_SURFACE = previousSurface;
         if (previous === undefined) delete process.env.MCP_DISABLED_TOOLS;
         else process.env.MCP_DISABLED_TOOLS = previous;
     }
