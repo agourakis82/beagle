@@ -396,9 +396,26 @@ export function filterTrustedMemories(results) {
   });
 }
 
-/** Prefix each memory snippet with its relative date; drop empties; leave
- *  date-less snippets unstamped; cap each snippet's length. `results` =
- *  memory-pg /query `.results`. */
+/** Preserve record authorship separately from later source observations.
+ * Trust is not authorship: a claimed model-first record is still model-authored. */
+export function memoryProvenanceLabel(record) {
+  const labels = {
+    user_stated: "fala do usuário",
+    model_generated: "texto gerado por modelo",
+    model_distilled: "resumo derivado por modelo",
+    external_import: "fonte externa",
+    system: "registro de sistema",
+  };
+  const actor = record?.original_actor ?? record?.prov_actor;
+  const parts = [labels[actor] ?? "autoria não registrada"];
+  if (actor !== "user_stated" && Array.isArray(record?.provenance_observations)
+      && record.provenance_observations.some(o => o?.actor === "user_stated" && o?.trust_tier === "claimed")) {
+    parts.push("também registrado em fala do usuário; autoria original preservada");
+  }
+  return parts.join("; ");
+}
+
+/** Prefix recall with recorded date and authorship; never invent missing metadata. */
 export function stampMemories(results, now, tz = "UTC") {
   if (!Array.isArray(results)) return [];
   return results
@@ -406,9 +423,11 @@ export function stampMemories(results, now, tz = "UTC") {
       let text = typeof r?.text === "string" ? r.text.trim() : "";
       if (!text) return null;
       if (text.length > MAX_SNIPPET) text = text.slice(0, MAX_SNIPPET) + "…";
-      const when = r?.occurred_at ? new Date(r.occurred_at) : null;
+      const when = typeof r?.occurred_at === "string" && r.occurred_at.trim()
+        ? new Date(r.occurred_at) : null;
       const valid = when && !Number.isNaN(when.getTime());
-      return valid ? `[${relativeTime(when, now, tz)}] ${text}` : text;
+      const date = valid ? relativeTime(when, now, tz) : "data não registrada";
+      return `[${date}] [${memoryProvenanceLabel(r)}] ${text}`;
     })
     .filter(Boolean);
 }

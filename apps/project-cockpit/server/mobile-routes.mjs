@@ -1144,7 +1144,7 @@ async function completeChatRequest(req, deps, options = {}) {
       const stamped = stampMemories(trustedMemories, now, tz).slice(0, 10);
       if (stamped.length) {
         dynamicSections.push(
-          "## O que ele já te contou (memórias — situe no tempo quando ajudar)",
+          "## Memórias com suporte registrado (respeite a autoria indicada; resumo derivado não é citação literal)",
           stamped.join("\n")
         );
       }

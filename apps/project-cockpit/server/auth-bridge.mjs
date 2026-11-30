@@ -12,7 +12,7 @@
 // which we read via kubectl on demand (cached 5min).
 
 import { spawn } from "node:child_process";
-import { filterTrustedMemories } from "./temporal-context.mjs";
+import { filterTrustedMemories, memoryProvenanceLabel } from "./temporal-context.mjs";
 
 const NAMESPACE = process.env.PROJECT_COCKPIT_AGENT_NAMESPACE || "beagle";
 const KUBECTL = process.env.PROJECT_COCKPIT_KUBECTL || "/usr/local/bin/kubectl";
@@ -2277,17 +2277,17 @@ export function registerAuthBridgeRoutes(app) {
 // `personal: true` switches to a BACKGROUND framing for the intimate chat: this is a broad,
 // UNFILTERED semantic draw over his whole recorded self (science, biography, past sessions —
 // much of it trust_tier 'unverified', which the authoritative "o que ele já te contou" section
-// filters out). Because /query returns no provenance, an occasional past AI reply can surface;
+// filters out). An occasional past AI reply can surface; record provenance is retained below;
 // the personal header therefore does NOT assert "his own words / treat as known" — it frames the
 // block as reference/continuity so nothing here is attributed to him as testimony. His verified
 // words stay in the separate trust-filtered section. Preserves the anti-fabrication safeguard.
-export async function fetchExocortexContext(query, { limit = 6, timeoutMs = 6000, personal = false } = {}) {
+export async function fetchExocortexContext(query, { limit = 6, timeoutMs = 6000, personal = false, fetchImpl = fetch } = {}) {
   const q = cleanString(query);
   if (!q) return "";
   try {
     // REPOINTED to memory-pg (2026-07-04): read the LIVE pipeline, not the retired beagle-core
     // legacy index (its rebuilder was scaled to 0 → frozen ~2026-06-23). memory-pg /query returns
-    // reranked chunks {text, occurred_at, ...}; no token needed in-cluster. Mirrors fetchRecentMemories.
+    // reranked chunks with date and provenance; authenticate with the query token. Mirrors fetchRecentMemories.
     const base = process.env.MEMORY_PG_QUERY_URL || "http://memory-pg-serve.beagle.svc.cluster.local";
     const tok = process.env.MEMORY_PG_QUERY_TOKEN || "";
     const ctrl = new AbortController();
@@ -2296,7 +2296,7 @@ export async function fetchExocortexContext(query, { limit = 6, timeoutMs = 6000
     try {
       const headers = { "content-type": "application/json" };
       if (tok) headers.authorization = `Bearer ${tok}`;
-      res = await fetch(`${base}/query`, {
+      res = await fetchImpl(`${base}/query`, {
         method: "POST",
         headers,
         body: JSON.stringify({ query: q, k: limit }),
@@ -2313,18 +2313,21 @@ export async function fetchExocortexContext(query, { limit = 6, timeoutMs = 6000
       .map((r) => {
         const snippet = cleanString(r?.text).replace(/\s+/g, " ").slice(0, 300);
         if (!snippet) return null;
-        const date = cleanString(r?.occurred_at).slice(0, 10);
-        return `- ${date ? `[${date}] ` : ""}${snippet}`;
+        const when = typeof r?.occurred_at === "string" && r.occurred_at.trim()
+          ? new Date(r.occurred_at) : null;
+        const date = when && !Number.isNaN(when.getTime())
+          ? when.toISOString() : "data não registrada";
+        return `- [${date}] [${memoryProvenanceLabel(r)}] ${snippet}`;
       })
       .filter(Boolean);
     if (lines.length === 0) return "";
     return [
       personal
         ? "## Recall amplo do seu registro (pano de fundo — ciência, biografia, sessões passadas)"
-        : "## Exocortex memory — the user's own recorded context",
+        : "## Exocortex memory — recorded context with source attribution",
       personal
         ? "Use como contexto e continuidade — puxe o fio quando for relevante, sem repetir o óbvio. NÃO atribua a ele como fala/testemunho o que estiver aqui: a fala verificada dele está na seção de memórias confiáveis; isto é recall amplo e pode conter trocas passadas."
-        : "Ground your answer in the facts below. Do NOT ask the user for information that is already present here; treat it as known. Cite or build on it where relevant.",
+        : "Use the records below as context. Respect the indicated authorship: generated or derived text is not a literal user statement or a verified fact. Do not invent missing dates or authors.",
       ...lines
     ].join("\n");
   } catch {

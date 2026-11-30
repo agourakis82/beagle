@@ -59,14 +59,14 @@ test("formatTempoAgora first contact line", () => {
   assert.match(block, /Primeira vez que vocês se falam\./);
 });
 
-test("stampMemories prefixes occurred_at, skips missing, drops empties", () => {
+test("stampMemories preserves date and labels missing provenance, drops empties", () => {
   const now = at("2026-06-26T23:00:00-03:00");
   const out = stampMemories([
     { text: "ele falou da apresentação", occurred_at: "2026-06-25T15:00:00-03:00" },
     { text: "sem data", occurred_at: null },
     { text: "   ", occurred_at: "2026-06-25T15:00:00-03:00" },
   ], now, TZ);
-  assert.deepEqual(out, ["[ontem] ele falou da apresentação", "sem data"]);
+  assert.deepEqual(out, ["[ontem] [autoria não registrada] ele falou da apresentação", "[data não registrada] [autoria não registrada] sem data"]);
 });
 
 // --- review findings: robustness against untrusted input ---
