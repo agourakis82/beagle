@@ -9,7 +9,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${SCRIPT_PATH}")" && pwd)"
 OPS_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 CHECK_NAME="${CHECK_NAME:-fabric-storage-readiness}"
 CONTROLLER_NAME="${CONTROLLER_NAME:-sounio.dev/fabric-storage-readiness}"
-ORANGEFS_MOUNT="${ORANGEFS_MOUNT:-/var/lib/orangefs-lab/client-runtime/mnt}"
+ORANGEFS_MOUNT="${ORANGEFS_MOUNT:-/var/lib/cephfs-slurm/training}"
 GPU_FABRIC_GATE="${GPU_FABRIC_GATE:-${OPS_DIR}/supercomputer-readiness/gpu-fabric-gate.sh}"
 GPU_LEASE="${GPU_LEASE:-${OPS_DIR}/gpu-lease}"
 DRY_RUN=0
@@ -85,10 +85,10 @@ elif ! "${GPU_FABRIC_GATE}" phase3-external-preflight >/dev/null 2>&1; then
   state="Retry"
   reason="GpuFabricExternalPreflightFailed"
   message="GPU fabric 10.210 external host-to-host preflight failed"
-elif ! (findmnt -T "${ORANGEFS_MOUNT}" -n -o FSTYPE 2>/dev/null | grep -qx 'pvfs2' || kctl -n slurm-pilot exec deploy/slurm-pilot-login-slinky -- test -d /orangefs/training >/dev/null 2>&1); then
+elif ! (findmnt -T "${ORANGEFS_MOUNT}" -n -o FSTYPE 2>/dev/null | grep -qE '^(ceph|fuse\.ceph-fuse|pvfs2)$' || kctl -n slurm-pilot exec deploy/slurm-pilot-login-slinky -- sh -c "grep -qE ' /orangefs/training (ceph|fuse\\.ceph-fuse) ' /proc/mounts" >/dev/null 2>&1); then
   state="Retry"
   reason="SharedStorageMountMissing"
-  message="Shared training filesystem is unavailable at ${ORANGEFS_MOUNT} and /orangefs/training"
+  message="Shared training CephFS filesystem is unavailable at ${ORANGEFS_MOUNT} and /orangefs/training"
 elif [[ ! -x "${GPU_LEASE}" ]]; then
   state="Retry"
   reason="MissingGpuLease"

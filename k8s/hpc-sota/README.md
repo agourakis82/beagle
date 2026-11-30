@@ -95,17 +95,22 @@ The semaphore is the shortest honest answer to:
 4. Promote GPU networking from the current pilot to the official operator path
 5. Validate GPUDirect RDMA on `10.210`
 
-## Current cluster fit
+## Current cluster fit (`2026-11-30` — Phases 1–9 Live)
 
-This pack assumes the lab state already achieved:
+This pack reflects the live 8-node hybrid Kubernetes (`v1.35.5`) + Slurm (`slurm-pilot`, `25.11`) + CephFS (`4.5 TiB`) + RoCE fabric:
 
-- K8s underlay on `10.100.100.0/24`
-- GPU fabric on `10.210.0.0/24`
-- service/egress fabric on `10.30.0.0/24`
-- GPU nodes:
-  - `r770-proxmox` -> `nvidia-l4`
-  - `r740-proxmox` -> `nvidia-rtx-a5000`
-  - `5860-proxmox` -> `nvidia-rtx-4000-ada`
+- K8s underlay on `10.100.100.0/24` (`k8s-api.darwin.lan:6443`)
+- Dedicated MTU-9000 RoCE GPU fabric on `10.210.0.0/24` (`21.84 Gbps` socket TX, `0%` loss) + `200G` Spark RoCE (`rocep1s0f1`, `109.02 Gb/s` peak RDMA)
+- Service/egress fabric on `10.30.0.0/24`
+- Shared training storage: `4.5 TiB` kernel `ceph` at `/orangefs/training` across all `7/7` active Slurm workers (`dl380`, `dl380p`, `5860`, `r770`, `r740`, `spark-8e54`, `spark-3c59`) + RAM `tmpfs` `/dev/shm` (`8–32 GiB`) + node-local NVMe `/scratch`
+- Compute & accelerator nodes (`[GPU_RESOURCE_DOMAINS.yaml](/home/devsounio/beagle/k8s/hpc-sota/GPU_RESOURCE_DOMAINS.yaml)`):
+  - `r770-proxmox` -> `NVIDIA L4` (`--gres=gpu:l4:1`, NUMA 1)
+  - `r740-proxmox` -> `NVIDIA RTX A5000` (`--gres=gpu:a5000:1`, NUMA 0) + `NVIDIA Quadro RTX 8000` (`--gres=gpu:quadro_rtx_8000:1`, NUMA 1)
+  - `5860-proxmox` -> `NVIDIA RTX 4000 Ada` (`--gres=gpu:rtx4000ada:1`, NUMA 0)
+  - `spark-8e54` & `spark-3c59` -> `2x NVIDIA GB10` Grace Blackwell ARM64 (`--gres=gpu:gb10:1`, partition `spark-pair` + `gpu-orangefs`)
+  - `dl380-proxmox` -> `AMD Radeon` (`--gres=gpu:radeon:1`) + `Xilinx Alveo U250` (`--gres=fpga:u250:1`, partition `fpga` + `cpu-hpc`, `96` CPUs)
+  - `dl380p-proxmox` -> `96` CPUs, `102400M` Slurm (`partition cpu-hpc`)
+  - `t560-proxmox` -> hardware-drained (`DIMM B1` + `/dev/sde` pending physical swap; software-isolated via `memmap` + `AllowedMemoryNodes=0`)
 
 ## Why this is the next right step
 

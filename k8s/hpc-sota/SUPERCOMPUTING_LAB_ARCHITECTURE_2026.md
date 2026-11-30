@@ -60,14 +60,11 @@ Use OrangeFS for:
 - shared AI/HPC artifacts
 - cross-node durable job state
 
-Current architecture note:
+Current architecture note (`2026-11-30` — Phases 1–9 Live):
 
-- the live two-server OrangeFS island is repaired and green
-- the worker-visible export is still only about `933G`
-- the short-term ceiling is the current `server02` backend on `5860`, not the
-  whole lab's raw storage inventory
-- the next true supercomputing-storage move is to promote OrangeFS onto
-  genuinely large backing media, not just add more clients
+- the legacy `933G` two-server PVFS2 OrangeFS island has been retired in favor of the `4.5 TiB` CephFS subvolume (`/volumes/slurm/training/50385ce0-74ed-41d9-9563-36b88318683b`) mounted at `/orangefs/training` via kernel `ceph` across all `7/7` active Slurm workers (`dl380`, `dl380p`, `5860`, `r770`, `r740`, `spark-8e54`, `spark-3c59`) and `/var/lib/cephfs-slurm/training` on hosts
+- every Slurm worker provides genuine RAM `tmpfs` `/dev/shm` (`8–32 GiB`, Epilog-cleaned) for NCCL/IPC/DataLoader and node-local NVMe `/scratch` & `/tmp` (`125 GiB–3.7 TiB`, Epilog-cleaned)
+- `CronJob/clusterops-health-watch` verifies and self-heals `/orangefs/training` mounts, `MEMLOCK=unlimited`, `pireus-nss`, `TaskProlog`, and Spark ARM64 toolchains every 30 minutes
 
 Use Ceph for:
 
