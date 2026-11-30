@@ -302,6 +302,7 @@ final class WeatherLocationProvider: NSObject, CLLocationManagerDelegate {
     }
 
     func start() {
+        print("[WeatherLocation] start: autorizacao=\(manager.authorizationStatus.rawValue)")
         if manager.authorizationStatus == .notDetermined {
             #if os(macOS)
             manager.requestAlwaysAuthorization()
@@ -351,6 +352,7 @@ final class WeatherLocationProvider: NSObject, CLLocationManagerDelegate {
             #else
             let granted = (s == .authorizedAlways || s == .authorizedWhenInUse)
             #endif
+            print("[WeatherLocation] autorizacao=\(s.rawValue) (0=nao decidida 1=restrita 2=negada 3=sempre 4=em uso) concedida=\(granted)")
             if granted { self.start() }
         }
     }

@@ -55,13 +55,15 @@ struct HPCDashboardView: View {
                     Text("\(hpc.allocatedGPUs)")
                         .font(BeagleFont.hero.font)
                         .foregroundStyle(BeagleTheme.truthObserved)
-                    Text("/ \(hpc.totalGPUs) GPUs")
+                    Text(hpc.totalGPUs > 0 ? "/ \(hpc.totalGPUs) GPUs" : "GPUs allocated")
                         .font(BeagleFont.footnote.font)
                         .foregroundStyle(BeagleTheme.textSecondary)
                     Spacer()
-                    Text(String(format: "%.0f%%", hpc.gpuUtilizationPercent))
-                        .font(BeagleFont.title2.font)
-                        .foregroundStyle(utilizationColor)
+                    if hpc.totalGPUs > 0 {
+                        Text(String(format: "%.0f%%", hpc.gpuUtilizationPercent))
+                            .font(BeagleFont.title2.font)
+                            .foregroundStyle(utilizationColor)
+                    }
                 }
 
                 // Utilization bar
@@ -245,6 +247,7 @@ struct HPCDashboardView: View {
 
     private func jobColor(_ job: HPCJob) -> Color {
         if job.isCompleted { return BeagleTheme.truthObserved }
+        if job.isFailed { return BeagleTheme.stateError }
         if job.isRunning { return BeagleTheme.postureWarm }
         return BeagleTheme.truthDeclared
     }
@@ -280,12 +283,17 @@ struct HPCDashboardView: View {
             Image(systemName: "tray")
                 .font(.system(size: 28))
                 .foregroundStyle(BeagleTheme.textTertiary.opacity(0.4))
-            Text("No jobs running")
+            Text(hpc.slurmAvailable == false ? "No K8s jobs active (Slurm offline)" : "No jobs running")
                 .font(BeagleFont.footnote.font)
                 .foregroundStyle(BeagleTheme.textTertiary)
-            Text("Use the launcher above to submit a job")
+            Text(
+                hpc.slurmAvailable == false
+                    ? "Slurm queue was not reachable from the cockpit; only Kubernetes timeline jobs are currently visible"
+                    : "Use the launcher above to submit a job"
+            )
                 .font(BeagleFont.caption.font)
                 .foregroundStyle(BeagleTheme.textTertiary.opacity(0.6))
+                .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, BeagleSpacing.xl)

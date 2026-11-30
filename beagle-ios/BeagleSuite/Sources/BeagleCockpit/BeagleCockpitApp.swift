@@ -240,3 +240,57 @@ private extension BeagleCockpitApp {
     }
 }
 #endif
+
+// MARK: - Command-line device self-test (`devicectl --console`)
+
+/// `--selftest` logs to the device console what the app can actually reach in its
+/// current runtime: token presence, cloud chat, and `/api/jobs/queue` decoding.
+/// `--selftest-local=<model>` downloads/loads an on-device MLX model and generates a turn.
+enum SelfTest {
+    @MainActor
+    static func run(_ args: [String]) async {
+        print("[SELFTEST] token=\(!BeagleClient.cockpitMobileToken.isEmpty)")
+        let onlyLocal = args.contains { $0.hasPrefix("--selftest-local=") } && !args.contains("--selftest-cloud")
+        if !onlyLocal {
+            let chat = await BeagleClient.shared.chat(prompt: "Responda apenas com a palavra: ok")
+            print("[SELFTEST] chat nuvem: resposta=\(chat.value?.response ?? "nil") modelo=\(chat.value?.model ?? "-") erro=\(chat.error ?? "-")")
+            let q = await CockpitClient.shared.hpcJobQueue()
+            print("[SELFTEST] fila: jobs=\(q.value?.jobs?.count ?? -1) gpus_alocadas=\(q.value?.allocatedGPUs ?? -1) slurm=\(q.value?.slurmAvailable.map(String.init) ?? "-") erro=\(q.error ?? "-")")
+        }
+        guard let arg = args.first(where: { $0.hasPrefix("--selftest-local=") }) else {
+            print("[SELFTEST] fim")
+            return
+        }
+        let raw = String(arg.dropFirst("--selftest-local=".count))
+        guard let model = OnDeviceModel(rawValue: raw) else {
+            print("[SELFTEST] modelo desconhecido: \(raw)")
+            return
+        }
+        let llm = LocalLLMEngine.shared
+        print("[SELFTEST] local: isAvailable=\(llm.isAvailable) modelo=\(model.displayName) cabe=\(model.fitsOnThisDevice) RAM_min=\(model.minimumRAMGB)")
+        let poll = Task { @MainActor in
+            while !Task.isCancelled {
+                print("[SELFTEST] local estado=\(llm.loadState) progresso=\(Int(llm.downloadProgress * 100))%")
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+        await llm.load(model)
+        poll.cancel()
+        print("[SELFTEST] local carregado: \(llm.loadState)")
+        guard llm.isReady else {
+            print("[SELFTEST] fim (sem modelo)")
+            return
+        }
+        let t0 = Date()
+        var out = ""
+        do {
+            for try await chunk in llm.generate(prompt: "Diga olá em português, em uma frase curta.") {
+                out += chunk
+            }
+        } catch {
+            print("[SELFTEST] local geração ERRO: \(error)")
+        }
+        print("[SELFTEST] local gerou (\(String(format: "%.1f", Date().timeIntervalSince(t0)))s): \(out.prefix(300))")
+        print("[SELFTEST] fim")
+    }
+}

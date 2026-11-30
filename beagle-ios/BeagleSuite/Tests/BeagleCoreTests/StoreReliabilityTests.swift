@@ -365,4 +365,120 @@ struct StoreReliabilityTests {
         #expect(result.tools.first?.name == "beagle_graph_query")
         #expect(capturedAuth.withLock { $0 } == "Bearer mcp-test-bearer")
     }
+
+    @Test("HPCJobQueue decodes live cockpit /api/jobs/queue timeline + summary wire format")
+    @MainActor
+    func hpcJobQueueDecodesLiveTimelineFormat() async throws {
+        let host = "mock-\(UUID().uuidString.lowercased()).beagle.test"
+        StoreMockURLProtocol.register(host: host) { req in
+            let url = try #require(req.url)
+            let body: String
+            switch url.path {
+            case "/api/jobs/queue":
+                body = #"""
+                {
+                  "generatedAt": "2026-11-29T23:00:00Z",
+                  "latency_ms": 42,
+                  "summary": {
+                    "total": 3,
+                    "running": 1,
+                    "pending": 1,
+                    "completed": 1,
+                    "failed": 0,
+                    "gpu_allocated": 4,
+                    "slurm_available": false
+                  },
+                  "timeline": [
+                    {
+                      "source": "k8s",
+                      "job_id": "pbpk-sweep-01",
+                      "name": "pbpk-sweep-01",
+                      "namespace": "beagle",
+                      "project": "darwin-pbpk",
+                      "phase": "Running",
+                      "submitted_at": "2026-11-29T22:50:00Z",
+                      "started_at": "2026-11-29T22:51:00Z",
+                      "gpu_allocated": 4,
+                      "truthMode": "observed"
+                    },
+                    {
+                      "source": "slurm",
+                      "job_id": 9182,
+                      "name": "sounio-smt-bench",
+                      "partition": "gpu-batch",
+                      "phase": "PENDING",
+                      "truthMode": "observed"
+                    },
+                    {
+                      "source": "k8s",
+                      "job_id": "kec-eval-09",
+                      "name": "kec-eval-09",
+                      "phase": "Succeeded",
+                      "submitted_at": "2026-11-29T21:00:00Z",
+                      "completed_at": "2026-11-29T21:14:00Z",
+                      "gpu_allocated": 0,
+                      "truthMode": "observed"
+                    }
+                  ],
+                  "queues": { "kueue": [] },
+                  "truthMode": "observed"
+                }
+                """#
+            default:
+                body = #"{"error":"not found"}"#
+            }
+            let resp = HTTPURLResponse(
+                url: url,
+                statusCode: url.path == "/api/jobs/queue" ? 200 : 404,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            return (resp, Data(body.utf8))
+        }
+        defer { StoreMockURLProtocol.unregister(host: host) }
+
+        let session = StoreMockURLProtocol.makeSession()
+        let base = URL(string: "https://\(host)")!
+        let cockpit = CockpitClient(session: session, baseURLs: [base])
+        let beagle = BeagleClient(session: session, baseURLs: [base])
+        let store = HPCStore(cockpitClient: cockpit, beagleClient: beagle)
+
+        await store.refresh()
+        #expect(store.jobQueue.mode == .observed)
+        #expect(store.jobs.count == 3)
+        #expect(store.runningJobs.count == 2)
+        #expect(store.completedJobs.count == 1)
+        #expect(store.allocatedGPUs == 4)
+        #expect(store.totalGPUs == 0)
+        #expect(store.gpuUtilizationPercent == 0)
+        #expect(store.slurmAvailable == false)
+        #expect(store.jobQueue.value?.generatedAt == "2026-11-29T23:00:00Z")
+
+        let k8sRunning = try #require(store.jobs.first { $0.id == "pbpk-sweep-01" })
+        #expect(k8sRunning.kind == "pbpk-sweep-01")
+        #expect(k8sRunning.status == "running")
+        #expect(k8sRunning.gpuCount == 4)
+        #expect(k8sRunning.isRunning == true)
+
+        let slurmPending = try #require(store.jobs.first { $0.id == "9182" })
+        #expect(slurmPending.kind == "sounio-smt-bench")
+        #expect(slurmPending.nodeList == "gpu-batch")
+        #expect(slurmPending.status == "pending")
+        #expect(slurmPending.isRunning == true)
+
+        let k8sDone = try #require(store.jobs.first { $0.id == "kec-eval-09" })
+        #expect(k8sDone.isCompleted == true)
+        #expect(k8sDone.endTime == "2026-11-29T21:14:00Z")
+
+        let encoded = try JSONEncoder().encode( #require(store.jobQueue.value) )
+        let roundTripped = try JSONDecoder().decode(HPCJobQueue.self, from: encoded)
+        #expect(roundTripped.slurmAvailable == false)
+        #expect(roundTripped.allocatedGPUs == 4)
+        #expect(roundTripped.jobs?.count == 3)
+
+        #expect(throws: DecodingError.self) {
+            _ = try JSONDecoder().decode(HPCJobQueue.self, from: Data(#"{"jobs":42}"#.utf8))
+        }
+    }
+
 }
