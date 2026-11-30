@@ -1,0 +1,24 @@
+# ResourceQuota do namespace darwin-platform. Não havia fonte versionada; gravado em 2026-11-23
+# a partir do estado ao vivo. Mudanças aprovadas pelo Demetrios (23/11 09:19 BRT):
+#   persistentvolumeclaims 0 -> 1 (PVC de 20Gi do Prometheus), requests.storage 25Gi (novo),
+#   configmaps 40 -> 50 (estava 40/40).
+# Backup do estado anterior: t560:~/bak-obs-20261123/quota-darwin-platform.yaml
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: darwin-platform-quota
+  namespace: darwin-platform
+spec:
+  hard:
+    configmaps: "50"
+    limits.cpu: "12"
+    limits.memory: 24Gi
+    persistentvolumeclaims: "1"
+    requests.storage: 25Gi
+    pods: "40"
+    requests.cpu: "6"
+    requests.memory: 12Gi
+    secrets: "40"
+    services: "20"
+    services.loadbalancers: "1"
+    services.nodeports: "1"

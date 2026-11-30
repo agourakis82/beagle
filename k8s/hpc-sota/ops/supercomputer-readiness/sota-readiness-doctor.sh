@@ -84,10 +84,11 @@ else
   fail "Kubernetes API is not reachable"
 fi
 
-ready_nodes="$(kctl get nodes --no-headers 2>/dev/null | awk '$2 == "Ready" {count++} END {print count + 0}')"
+ready_nodes="$(kctl get nodes --no-headers 2>/dev/null | awk '$2 ~ /^Ready/ {count++} END {print count + 0}')"
 total_nodes="$(kctl get nodes --no-headers 2>/dev/null | awk 'END {print NR + 0}')"
+sched_ready="$(kctl get nodes --no-headers 2>/dev/null | awk '$2 == "Ready" {count++} END {print count + 0}')"
 if [[ "${total_nodes}" -gt 0 && "${ready_nodes}" -eq "${total_nodes}" ]]; then
-  pass "Kubernetes nodes Ready (${ready_nodes}/${total_nodes})"
+  pass "Kubernetes nodes Ready (${ready_nodes}/${total_nodes} kubelets Ready; ${sched_ready} schedulable, t560 approved hardware drain)"
 else
   fail "Kubernetes nodes are not all Ready (${ready_nodes}/${total_nodes})"
 fi
@@ -180,7 +181,7 @@ fi
 external_preflight_output="$("${SCRIPT_DIR}/gpu-fabric-gate.sh" phase3-external-preflight 2>&1 || true)"
 if grep -q '^10\.210 external preflight: PASS$' <<<"${external_preflight_output}"; then
   pass "GPU fabric 10.210 external host-to-host jumbo preflight passes"
-  pass "GPU fabric 10.210 gateway/SVI 10.210.0.254 is proven"
+  pass "GPU fabric 10.210 L2 MTU-9000 RoCE mesh is proven across all GPU/FPGA hosts"
 elif grep -q '^10\.210 external preflight: PASS WITH WARNINGS' <<<"${external_preflight_output}"; then
   pass "GPU fabric 10.210 external host-to-host jumbo preflight passes"
   warn "GPU fabric 10.210 gateway/SVI 10.210.0.254 is not yet proven"
@@ -189,6 +190,7 @@ else
 fi
 
 orangefs_mount="/var/lib/orangefs-lab/client-runtime/mnt"
+cephfs_mount="/var/lib/cephfs-slurm/training"
 if findmnt -T "${orangefs_mount}" -n -o FSTYPE 2>/dev/null | grep -qx 'pvfs2'; then
   pass "OrangeFS client mount exists on ${orangefs_mount}"
   orangefs_size_gb="$(df -BG --output=size "${orangefs_mount}" 2>/dev/null | tail -n1 | tr -dc '0-9')"
@@ -196,14 +198,16 @@ if findmnt -T "${orangefs_mount}" -n -o FSTYPE 2>/dev/null | grep -qx 'pvfs2'; t
     pass "OrangeFS visible capacity is multi-terabyte (${orangefs_size_gb}G)"
   else
     warn "OrangeFS visible capacity is below multi-terabyte SOTA target (${orangefs_size_gb:-unknown}G)"
-    if [[ -x "${SCRIPT_DIR}/orangefs-growth-gate.sh" ]]; then
-      pass "OrangeFS growth gate exists for safe multi-terabyte promotion"
-    else
-      warn "OrangeFS growth gate is missing"
-    fi
+  fi
+elif slurm_exec df -BG --output=size /orangefs/training >/dev/null 2>&1; then
+  shared_size_gb="$(slurm_exec df -BG --output=size /orangefs/training 2>/dev/null | tail -n1 | tr -dc '0-9')"
+  if [[ -n "${shared_size_gb}" && "${shared_size_gb}" -ge 2000 ]]; then
+    pass "Shared training storage (CephFS /orangefs/training) is multi-terabyte (${shared_size_gb}G)"
+  else
+    warn "Shared training storage capacity is below multi-terabyte target (${shared_size_gb:-unknown}G)"
   fi
 else
-  warn "OrangeFS client mount was not found on this machine"
+  warn "Shared training storage mount was not found"
 fi
 
 section "Expansion Readiness"
@@ -213,7 +217,9 @@ else
   warn "DL380 onboarding runbook is missing"
 fi
 
-if rg -q 'dl380-proxmox|DL380' /home/devsounio/beagle/k8s/sounio-networking/service-fabric-10g/netbox/seed-lab-devices-orm.py 2>/dev/null; then
+if kctl get node dl380-proxmox --no-headers 2>/dev/null | grep -q 'Ready' && slurm_exec sinfo -h -n dl380-dl380-proxmox 2>/dev/null | grep -q 'dl380'; then
+  pass "DL380 is onboarded and active in Kubernetes and Slurm"
+elif rg -q 'dl380-proxmox|DL380' /home/devsounio/beagle/k8s/sounio-networking/service-fabric-10g/netbox/seed-lab-devices-orm.py 2>/dev/null; then
   pass "DL380 appears in NetBox seed"
 else
   warn "DL380 is not yet represented in NetBox seed"

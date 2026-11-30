@@ -12,8 +12,19 @@ if ! kubectl -n "${NS}" get "${LOGIN_TARGET}" >/dev/null 2>&1; then
   exit 1
 fi
 
-kubectl -n "${NS}" exec "${LOGIN_TARGET}" -- bash -lc '
+kubectl -n "${NS}" exec "${LOGIN_TARGET}" -- env \
+  QOS_PROOF_NODE="${QOS_PROOF_NODE:-gpuorangefs-r770-proxmox}" \
+  QOS_PROOF_GRES="${QOS_PROOF_GRES:-gpu:1}" bash -lc '
   set -euo pipefail
+  cleanup_pending_probes() {
+    result=$?
+    if [ "$result" -ne 0 ]; then
+      for job in "${blocker:-}" "${normal:-}" "${burst:-}"; do
+        [ -z "$job" ] || scancel --state=PENDING "$job" || true
+      done
+    fi
+  }
+  trap cleanup_pending_probes EXIT
   mkdir -p /orangefs/training/slurm-pilot/qos-proof
   cat >/tmp/qos-proof.sbatch <<'"'"'EOF'"'"'
 #!/usr/bin/env bash
@@ -38,29 +49,20 @@ copy_with_retry() {
   return 1
 }
 tmp="$(mktemp)"
-python3 <<PY >"$tmp"
-import json, os, socket, time
-payload = {
-    "job_id": int(os.environ.get("SLURM_JOB_ID", "0")),
-    "job_name": os.environ.get("SLURM_JOB_NAME"),
-    "qos": os.environ.get("SLURM_JOB_QOS"),
-    "host": socket.gethostname(),
-    "timestamp": time.time(),
-    "tag": os.environ.get("QOS_PROOF_TAG"),
-}
-print(json.dumps(payload, indent=2), flush=True)
-PY
+printf "{\"job_id\":%s,\"job_name\":\"%s\",\"qos\":\"%s\",\"host\":\"%s\",\"timestamp\":%s,\"tag\":\"%s\"}\n" \
+  "${SLURM_JOB_ID:-0}" "${SLURM_JOB_NAME:-}" "${SLURM_JOB_QOS:-}" \
+  "$(hostname)" "$(date +%s)" "${QOS_PROOF_TAG:-}" >"$tmp"
 dest="${out}/${SLURM_JOB_ID}-${tag}.json"
-copy_with_retry "$tmp" "$dest" || echo "warning: could not persist $dest" >&2
+copy_with_retry "$tmp" "$dest" || { echo "error: could not persist $dest" >&2; exit 1; }
 cat "$tmp"
 rm -f "$tmp"
 EOF
 
-  blocker=$(QOS_PROOF_TAG=blocker sbatch --parsable -J qos-blocker -p gpu-orangefs -A plruntime --qos=normal --nodelist=gpuorangefs-r770-proxmox --gres=gpu:1 --export=ALL,QOS_PROOF_TAG=blocker /tmp/qos-proof.sbatch blocker 12)
+  blocker=$(QOS_PROOF_TAG=blocker sbatch --parsable -J qos-blocker -p gpu-orangefs -A plruntime --qos=normal --nodelist="$QOS_PROOF_NODE" --gres="$QOS_PROOF_GRES" --mem=64M --cpus-per-task=1 --time=00:02:00 --export=ALL,QOS_PROOF_TAG=blocker /tmp/qos-proof.sbatch blocker 12)
   sleep 1
-  normal=$(QOS_PROOF_TAG=normal sbatch --parsable -J qos-normal -p gpu-orangefs -A plruntime --qos=normal --nodelist=gpuorangefs-r770-proxmox --gres=gpu:1 --export=ALL,QOS_PROOF_TAG=normal /tmp/qos-proof.sbatch normal 2)
+  normal=$(QOS_PROOF_TAG=normal sbatch --parsable -J qos-normal -p gpu-orangefs -A plruntime --qos=normal --nodelist="$QOS_PROOF_NODE" --gres="$QOS_PROOF_GRES" --mem=64M --cpus-per-task=1 --time=00:02:00 --export=ALL,QOS_PROOF_TAG=normal /tmp/qos-proof.sbatch normal 2)
   sleep 1
-  burst=$(QOS_PROOF_TAG=burst sbatch --parsable -J qos-burst -p gpu-orangefs -A plruntime --qos=burst --nodelist=gpuorangefs-r770-proxmox --gres=gpu:1 --export=ALL,QOS_PROOF_TAG=burst /tmp/qos-proof.sbatch burst 2)
+  burst=$(QOS_PROOF_TAG=burst sbatch --parsable -J qos-burst -p gpu-orangefs -A plruntime --qos=burst --nodelist="$QOS_PROOF_NODE" --gres="$QOS_PROOF_GRES" --mem=64M --cpus-per-task=1 --time=00:02:00 --export=ALL,QOS_PROOF_TAG=burst /tmp/qos-proof.sbatch burst 2)
 
   echo "blocker=$blocker"
   echo "normal=$normal"
@@ -81,4 +83,25 @@ EOF
 
   echo "--- final sacct ---"
   sacct -j ${blocker},${normal},${burst} -o JobID,JobName,QOS,State,Submit,Start,End,NodeList
+  for job in "$blocker" "$normal" "$burst"; do
+    state=$(sacct -n -X -j "$job" -o State | head -n1 | xargs)
+    if [ "$state" != COMPLETED ]; then
+      echo "QoS validation incomplete: job=$job state=$state" >&2
+      exit 1
+    fi
+  done
+  burst_start=$(sacct -n -X -j "$burst" -o Start | head -n1 | xargs)
+  normal_start=$(sacct -n -X -j "$normal" -o Start | head -n1 | xargs)
+  if [[ "$burst_start" > "$normal_start" || "$burst_start" == "$normal_start" ]]; then
+    echo "QoS priority validation failed: burst=$burst_start normal=$normal_start" >&2
+    exit 1
+  fi
+  for pair in "$blocker:blocker" "$normal:normal" "$burst:burst"; do
+    job=${pair%%:*}
+    tag=${pair#*:}
+    artifact="/orangefs/training/slurm-pilot/qos-proof/$job-$tag.json"
+    test -s "$artifact"
+    grep -Fq "\"job_id\":$job," "$artifact"
+    echo "QOS_ARTIFACT_VERIFIED $artifact"
+  done
 '

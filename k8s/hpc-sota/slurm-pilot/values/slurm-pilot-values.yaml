@@ -1,442 +1,547 @@
-clusterName: beagle-slurm-pilot
-
-configFiles:
-  cgroup.conf: |
-    CgroupPlugin=cgroup/v2
-    IgnoreSystemd=yes
-    ConstrainCores=yes
-    ConstrainRAMSpace=yes
-    ConstrainDevices=yes
-    ConstrainSwapSpace=yes
-  gres.conf: |
-    AutoDetect=nvidia
-
-controller:
-  persistence:
-    enabled: true
-    storageClassName: ceph-rbd-ssd
-    accessModes:
-      - ReadWriteOnce
-    resources:
-      requests:
-        storage: 8Gi
-  extraConfMap:
-    SchedulerType: sched/backfill
-    PriorityType: priority/multifactor
-    PriorityWeightQOS: 10000
-    PriorityWeightAge: 100
-    SelectType: select/cons_tres
-    SelectTypeParameters:
-      - CR_Core_Memory
-  slurmctld:
-    securityContext:
-      runAsNonRoot: false
-      runAsUser: 0
-      runAsGroup: 0
-      allowPrivilegeEscalation: true
-      privileged: true
-      capabilities:
-        add:
-          - SYS_ADMIN
-          - NET_ADMIN
-  podSpec:
-    securityContext:
-      seccompProfile:
-        type: Unconfined
-    hostAliases:
-      - ip: 10.96.32.209
-        hostnames:
-          - slurm-pilot-accounting
-          - slurm-pilot-accounting.slurm-pilot
-          - slurm-pilot-accounting.slurm-pilot.svc.cluster.local
-      - ip: 10.96.111.82
-        hostnames:
-          - slurm-pilot-controller
-          - slurm-pilot-controller.slurm-pilot
-          - slurm-pilot-controller.slurm-pilot.svc.cluster.local
-    initContainers:
-      - name: fix-slurm-runtime-perms
-        image: ghcr.io/slinkyproject/slurmctld:25.11-ubuntu24.04
-        securityContext:
-          runAsUser: 0
-          runAsGroup: 0
-          runAsNonRoot: false
-        command:
-          - sh
-          - -c
-          - |
-            set -eux
-            mkdir -p /run/slurmctld /var/log/slurm /var/spool/slurmctld/beagle-slurm-pilot
-            chown 401:401 /run /run/slurmctld /var/log/slurm /var/spool/slurmctld/beagle-slurm-pilot
-            chmod 2775 /run/slurmctld /var/log/slurm /var/spool/slurmctld/beagle-slurm-pilot
-        volumeMounts:
-          - name: run
-            mountPath: /run
-          - name: slurm-authsocket
-            mountPath: /run/slurmctld
-          - name: slurm-logfile
-            mountPath: /var/log/slurm
-          - name: statesave
-            mountPath: /var/spool/slurmctld/beagle-slurm-pilot
-    nodeSelector:
-      kubernetes.io/os: linux
-      kubernetes.io/hostname: r770-proxmox
-      sounio.dev/compute: heavy
-    tolerations:
-      - key: sounio.dev/pool
-        operator: Equal
-        value: gpu-batch
-        effect: NoSchedule
-      - key: sounio.dev/compute
-        operator: Equal
-        value: heavy
-        effect: NoSchedule
-
-restapi:
-  replicas: 1
-  podSpec:
-    hostAliases:
-      - ip: 10.96.32.209
-        hostnames:
-          - slurm-pilot-accounting
-          - slurm-pilot-accounting.slurm-pilot
-          - slurm-pilot-accounting.slurm-pilot.svc.cluster.local
-      - ip: 10.96.111.82
-        hostnames:
-          - slurm-pilot-controller
-          - slurm-pilot-controller.slurm-pilot
-          - slurm-pilot-controller.slurm-pilot.svc.cluster.local
-          - slurm-pilot-controller-0
-    nodeSelector:
-      kubernetes.io/os: linux
-      kubernetes.io/hostname: r770-proxmox
-      sounio.dev/compute: heavy
-    tolerations:
-      - key: sounio.dev/pool
-        operator: Equal
-        value: gpu-batch
-        effect: NoSchedule
-      - key: sounio.dev/compute
-        operator: Equal
-        value: heavy
-        effect: NoSchedule
-
-loginsets:
-  slinky:
-    enabled: true
-    replicas: 1
-    login:
-      image:
-        repository: 192.168.3.207:5003/slurm-login-sounio
-        tag: 25.11-uid1000-20260720
-      imagePullPolicy: IfNotPresent
-      resources:
-        requests:
-          cpu: 250m
-          memory: 512Mi
-        limits:
-          cpu: "2"
-          memory: 4Gi
-      securityContext:
-        privileged: true
-        allowPrivilegeEscalation: true
-      volumeMounts:
-        - name: orangefs-training
-          mountPath: /orangefs/training
-    initconf:
-      image:
-        repository: docker.io/library/alpine
-        tag: latest
-    podSpec:
-      securityContext:
-        seccompProfile:
-          type: Unconfined
-      hostAliases:
-        - ip: 10.96.32.209
-          hostnames:
-            - slurm-pilot-accounting
-            - slurm-pilot-accounting.slurm-pilot
-            - slurm-pilot-accounting.slurm-pilot.svc.cluster.local
-        - ip: 10.96.111.82
-          hostnames:
-            - slurm-pilot-controller
-            - slurm-pilot-controller.slurm-pilot
-            - slurm-pilot-controller.slurm-pilot.svc.cluster.local
-            - slurm-pilot-controller-0
-      nodeSelector:
-        kubernetes.io/os: linux
-        kubernetes.io/hostname: r770-proxmox
-        sounio.dev/compute: heavy
-        sounio.dev/orangefs-client: "true"
-      tolerations:
-        - key: sounio.dev/pool
-          operator: Equal
-          value: gpu-batch
-          effect: NoSchedule
-        - key: sounio.dev/compute
-          operator: Equal
-          value: heavy
-          effect: NoSchedule
-      volumes:
-        - name: orangefs-training
-          hostPath:
-            path: /var/lib/cephfs-slurm/training
-            type: Directory
-    service:
-      spec:
-        type: ClusterIP
-
 accounting:
   enabled: true
+  podSpec:
+    nodeSelector:
+      kubernetes.io/os: linux
+      node-role.kubernetes.io/control-plane: ''
+    tolerations:
+    - effect: NoSchedule
+      key: node-role.kubernetes.io/control-plane
+      operator: Exists
   slurmdbd:
     image:
       repository: ghcr.io/slinkyproject/slurmdbd
       tag: 25.11-ubuntu24.04
-    securityContext:
-      runAsNonRoot: false
-      runAsUser: 0
-      runAsGroup: 0
-      allowPrivilegeEscalation: true
-      privileged: true
-      capabilities:
-        add:
-          - SYS_ADMIN
-          - NET_ADMIN
-      seccompProfile:
-        type: Unconfined
+    resources:
+      limits:
+        cpu: '2'
+        memory: 4Gi
+      requests:
+        cpu: 500m
+        memory: 1Gi
+  storageConfig:
+    database: slurm_acct_db
+    host: slurm-pilot-mariadb
+    passwordKeyRef:
+      key: password
+      name: mariadb-password
+    port: 3306
+    username: slurm
+clusterName: beagle-slurm-pilot
+configFiles:
+  cgroup.conf: 'CgroupPlugin=cgroup/v2
+
+    IgnoreSystemd=yes
+
+    ConstrainCores=yes
+
+    ConstrainRAMSpace=yes
+
+    ConstrainDevices=yes
+
+    ConstrainSwapSpace=yes
+
+    '
+  gres.conf: 'NodeName=gpuorangefs-5860-proxmox Name=gpu Type=rtx4000ada File=/dev/nvidia0
+
+    NodeName=gpuorangefs-r770-proxmox Name=gpu Type=l4 File=/dev/nvidia0
+
+    NodeName=gpuorangefs-multi-r740-proxmox Name=gpu Type=a5000 File=/dev/nvidia0
+
+    NodeName=gpuorangefs-multi-r740-proxmox Name=gpu Type=quadro_rtx_8000 File=/dev/nvidia1
+
+    NodeName=gpuorangefs-multi-spark-3c59 Name=gpu Type=gb10 File=/dev/nvidia0
+
+    NodeName=gpuorangefs-multi-spark-8e54 Name=gpu Type=gb10 File=/dev/nvidia0
+
+    NodeName=dl380-dl380-proxmox Name=gpu Type=radeon File=/dev/dri/renderD128
+
+    NodeName=dl380-dl380-proxmox Name=fpga Type=u250 File=/dev/xclmgmt55296
+
+    '
+  job_container.conf: '# per-job private /tmp + /var/tmp on node NVMe /scratch; keep /dev/shm on genuine RAM tmpfs for NCCL/OpenMPI SHM
+
+    AutoBasePath=true
+
+    Dirs=/tmp,/var/tmp
+
+    NodeName=dl380-dl380-proxmox BasePath=/scratch/slurm
+
+    NodeName=dl380p-dl380p-proxmox BasePath=/scratch/slurm
+
+    NodeName=gpuorangefs-r770-proxmox BasePath=/scratch/slurm
+
+    NodeName=gpuorangefs-5860-proxmox BasePath=/scratch/slurm
+
+    NodeName=gpuorangefs-multi-r740-proxmox BasePath=/scratch/slurm
+
+    NodeName=cpuops-t560-proxmox BasePath=/scratch/slurm
+
+    NodeName=ALL BasePath=/var/lib/slurm-jobtmp
+
+    '
+controller:
+  extraConf: 'ScronParameters=enable
+
+    TmpFS=/scratch
+
+    JobContainerType=job_container/tmpfs
+
+    GresTypes=gpu,fpga
+
+    PreemptType=preempt/qos
+
+    PreemptMode=REQUEUE
+
+    PreemptExemptTime=00:02:00
+
+    PriorityType=priority/multifactor
+
+    PriorityWeightAge=100
+
+    PriorityWeightQOS=10000
+
+    SchedulerType=sched/backfill
+
+    SelectType=select/cons_tres
+
+    SelectTypeParameters=CR_Core_Memory
+
+    MailProg=/bin/true
+
+    MpiDefault=pmix
+
+    DefMemPerCPU=2048
+
+    DebugFlags=NO_CONF_HASH
+
+    AccountingStorageTRES=gres/gpu,gres/gpu:a5000,gres/gpu:quadro_rtx_8000,gres/gpu:gb10,gres/gpu:rtx4000ada,gres/gpu:l4,gres/gpu:radeon,gres/fpga,gres/fpga:u250
+
+    PartitionName=all Nodes=cpuops,gpuorangefs,gpuorangefs-multi,dl380,dl380p Default=YES MaxTime=UNLIMITED State=UP OverSubscribe=NO DefMemPerCPU=2048 DenyAccounts=pireus-agent
+
+    PartitionName=gpu-orangefs Nodes=gpuorangefs,gpuorangefs-multi Default=NO MaxTime=UNLIMITED OverSubscribe=NO DefMemPerCPU=4096 State=UP DenyAccounts=pireus-agent
+
+    PartitionName=cpu-ops Nodes=cpuops Default=NO MaxTime=UNLIMITED OverSubscribe=NO State=UP
+
+    PartitionName=cpu-hpc Nodes=dl380,dl380p,gpuorangefs-multi-r740-proxmox Default=NO MaxTime=UNLIMITED State=UP OverSubscribe=NO DefMemPerCPU=2048 DenyAccounts=pireus-agent
+
+    PartitionName=fpga Nodes=dl380 Default=NO MaxTime=UNLIMITED State=UP DefMemPerCPU=4096 MaxMemPerNode=65536 OverSubscribe=NO
+
+    PartitionName=bench Nodes=gpuorangefs-r770-proxmox Default=NO MaxTime=60 State=UP OverSubscribe=EXCLUSIVE DefMemPerNode=8192
+
+    PartitionName=pireus-agent Nodes=gpuorangefs-multi-r740-proxmox Default=NO MaxTime=00:30:00 AllowAccounts=pireus-agent OverSubscribe=NO State=UP
+
+    PartitionName=spark-pair Nodes=gpuorangefs-multi-spark-8e54,gpuorangefs-multi-spark-3c59 Default=NO MaxTime=UNLIMITED State=UP OverSubscribe=NO DefMemPerCPU=4096 DenyAccounts=pireus-agent
+
+    SchedulerParameters=bf_continue,bf_window=43200,bf_resolution=600,bf_interval=30,bf_max_job_test=1000
+
+    PrologEpilogTimeout=300
+
+    AccountingStorageEnforce=associations,limits,qos
+
+    PropagateResourceLimitsExcept=MEMLOCK
+
+    TaskProlog=/usr/local/bin/darwin-task-prolog.sh
+
+    '
+  logfile:
+    image: docker.io/library/alpine:latest
+    imagePullPolicy: IfNotPresent
+  metrics:
+    enabled: true
+    serviceMonitor:
+      annotations: {}
+      enabled: true
+      endpoints:
+      - path: /metrics/jobs
+      - path: /metrics/nodes
+      - path: /metrics/partitions
+      - path: /metrics/scheduler
+      interval: 30s
+      labels:
+        release: darwin-observability
+      scrapeTimeout: 25s
+  persistence:
+    accessModes:
+    - ReadWriteOnce
+    enabled: true
     resources:
       requests:
-        cpu: "500m"
-        memory: 1Gi
-      limits:
-        cpu: "2"
-        memory: 4Gi
-  storageConfig:
-    host: slurm-pilot-mariadb
-    port: 3306
-    database: slurm_acct_db
-    username: slurm
-    passwordKeyRef:
-      name: mariadb-password
-      key: password
+        storage: 8Gi
+    storageClassName: ceph-rbd-ssd
   podSpec:
-    securityContext:
-      runAsNonRoot: false
-      runAsUser: 0
-      runAsGroup: 0
-      seccompProfile:
-        type: Unconfined
-    hostAliases: []
+    initContainers:
+    - command:
+      - sh
+      - -c
+      - 'set -eux
+
+        mkdir -p /run/slurmctld /var/log/slurm /var/spool/slurmctld/beagle-slurm-pilot
+
+        chown 401:401 /run /run/slurmctld /var/log/slurm /var/spool/slurmctld/beagle-slurm-pilot
+
+        chmod 2775 /run/slurmctld /var/log/slurm /var/spool/slurmctld/beagle-slurm-pilot
+
+        '
+      image: docker.io/library/alpine:latest
+      name: fix-slurm-runtime-perms
+      securityContext:
+        runAsGroup: 0
+        runAsNonRoot: false
+        runAsUser: 0
+      volumeMounts:
+      - mountPath: /run
+        name: run
+      - mountPath: /run/slurmctld
+        name: slurm-authsocket
+      - mountPath: /var/log/slurm
+        name: slurm-logfile
+      - mountPath: /var/spool/slurmctld/beagle-slurm-pilot
+        name: statesave
     nodeSelector:
       kubernetes.io/os: linux
-      kubernetes.io/hostname: r770-proxmox
-      sounio.dev/compute: heavy
+      node-role.kubernetes.io/control-plane: ''
+    securityContext:
+      seccompProfile:
+        type: Unconfined
     tolerations:
-      - key: sounio.dev/pool
+    - effect: NoSchedule
+      key: node-role.kubernetes.io/control-plane
+      operator: Exists
+  reconfigure:
+    image: ghcr.io/slinkyproject/slurmctld:25.11-ubuntu24.04
+    imagePullPolicy: IfNotPresent
+  slurmctld:
+    args: []
+    image: ghcr.io/slinkyproject/slurmctld:25.11-ubuntu24.04
+    imagePullPolicy: IfNotPresent
+    livenessProbe:
+      failureThreshold: 6
+      periodSeconds: 20
+      successThreshold: 1
+      tcpSocket:
+        port: slurmctld
+      timeoutSeconds: 2
+    readinessProbe:
+      failureThreshold: 6
+      periodSeconds: 10
+      successThreshold: 1
+      tcpSocket:
+        port: slurmctld
+      timeoutSeconds: 2
+    resources: {}
+    securityContext:
+      allowPrivilegeEscalation: true
+      capabilities:
+        add:
+        - SYS_ADMIN
+        - NET_ADMIN
+      privileged: true
+      runAsGroup: 0
+      runAsNonRoot: false
+      runAsUser: 0
+    startupProbe:
+      failureThreshold: 18
+      periodSeconds: 10
+      successThreshold: 1
+      tcpSocket:
+        port: slurmctld
+      timeoutSeconds: 2
+loginsets:
+  slinky:
+    enabled: true
+    initconf:
+      image:
+        repository: docker.io/library/alpine
+        tag: latest
+    login:
+      env: []
+      image: 192.168.3.207:5003/slurm-login-sounio:25.11-uid1000-20260720
+      imagePullPolicy: IfNotPresent
+      resources:
+        limits:
+          cpu: '2'
+          memory: 4Gi
+        requests:
+          cpu: 250m
+          memory: 512Mi
+      securityContext:
+        allowPrivilegeEscalation: true
+        privileged: true
+      volumeMounts:
+      - mountPath: /orangefs/training
+        name: orangefs-training
+    podSpec:
+      affinity: {}
+      imagePullSecrets: null
+      initContainers: []
+      nodeSelector:
+        kubernetes.io/hostname: r770-proxmox
+        kubernetes.io/os: linux
+        sounio.dev/compute: heavy
+        sounio.dev/orangefs-client: 'true'
+      priorityClassName: ''
+      resources: {}
+      securityContext:
+        seccompProfile:
+          type: Unconfined
+      tolerations:
+      - effect: NoSchedule
+        key: sounio.dev/pool
         operator: Equal
         value: gpu-batch
-        effect: NoSchedule
-      - key: sounio.dev/compute
+      - effect: NoSchedule
+        key: sounio.dev/compute
         operator: Equal
         value: heavy
-        effect: NoSchedule
-
+      volumes:
+      - hostPath:
+          path: /var/lib/cephfs-slurm/training
+          type: Directory
+        name: orangefs-training
+    replicas: 1
+    service:
+      spec:
+        type: ClusterIP
 nodesets:
-  slinky:
-    enabled: false
   cpuops:
     enabled: true
-    scalingMode: DaemonSet
-    taintKubeNodes: false
-    workloadDisruptionProtection: true
-    slurmd:
-      image:
-        repository: 192.168.3.207:5003/slurmd-sounio-toolchain
-        tag: 25.11-ubuntu24.04-gcc-20260523T090133Z
-      imagePullPolicy: Always
-      resources:
-        requests:
-          cpu: "1"
-          memory: 2Gi
-        limits:
-          cpu: "8"
-          memory: 16Gi
-      volumeMounts:
-        - name: orangefs-training
-          mountPath: /orangefs/training
+    extraConf: Features=scratch,cpu,ops,k8s RealMemory=192000 TmpDisk=180000
     logfile:
-      image:
-        repository: ghcr.io/slinkyproject/slurmd
-        tag: 25.11-ubuntu24.04
-      imagePullPolicy: Always
-    extraConfMap:
-      Features:
-        - orangefs
-        - cpu
-        - ops
-        - k8s
+      image: docker.io/library/alpine:latest
+      imagePullPolicy: IfNotPresent
+    ordinalPadding: 0
     podSpec:
       dnsConfig:
         searches:
-          - slurm-workers-slurm-pilot.slurm-pilot.svc.cluster.local
-          - slurm-pilot.svc.cluster.local
-          - svc.cluster.local
-          - cluster.local
+        - slurm-workers-slurm-pilot.slurm-pilot.svc.cluster.local
+        - slurm-pilot.svc.cluster.local
+        - svc.cluster.local
+        - cluster.local
+      hostname: cpuops-
+      imagePullSecrets: null
       nodeSelector:
-        kubernetes.io/os: linux
         kubernetes.io/hostname: t560-proxmox
+        kubernetes.io/os: linux
+      priorityClassName: ''
       tolerations:
-        - key: node-role.kubernetes.io/control-plane
-          operator: Exists
-          effect: NoSchedule
+      - effect: NoSchedule
+        key: node-role.kubernetes.io/control-plane
+        operator: Exists
       volumes:
-        - name: orangefs-training
-          hostPath:
-            path: /var/lib/cephfs-slurm/training
-            type: Directory
+      - hostPath:
+          path: /var/lib/cephfs-slurm/training
+          type: Directory
+        name: orangefs-training
+      - hostPath:
+          path: /scratch
+          type: Directory
+        name: scratch
+    replicas: 1
+    scalingMode: DaemonSet
+    slurmd:
+      env: []
+      image: 192.168.3.207:5003/slurmd-sounio-toolchain@sha256:e699cc10edf063c95856e8d87db5a6060328552d0571b0edd98e1847f47f40f0
+      imagePullPolicy: IfNotPresent
+      resources:
+        limits:
+          cpu: '32'
+          ephemeral-storage: 8Gi
+          memory: 96Gi
+        requests:
+          cpu: 10m
+          ephemeral-storage: 4Gi
+          memory: 2Gi
+      volumeMounts:
+      - mountPath: /orangefs/training
+        mountPropagation: HostToContainer
+        name: orangefs-training
+      - mountPath: /scratch
+        mountPropagation: HostToContainer
+        name: scratch
+    taintKubeNodes: false
+    updateStrategy: null
+    workloadDisruptionProtection: true
   gpuorangefs:
     enabled: true
+    extraConf: Features=scratch,nvmescratch,gpu,k8s Gres=gpu:1 TmpDisk=90000 RealMemory=61440
+    logfile:
+      image: docker.io/library/alpine:latest
+      imagePullPolicy: IfNotPresent
+    ordinalPadding: 0
+    podSpec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: NotIn
+                values:
+                - r740-proxmox
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                - slurmd
+            topologyKey: kubernetes.io/hostname
+      dnsConfig:
+        searches:
+        - slurm-workers-slurm-pilot.slurm-pilot.svc.cluster.local
+        - slurm-pilot.svc.cluster.local
+        - svc.cluster.local
+        - cluster.local
+      hostname: gpuorangefs-
+      imagePullSecrets: null
+      nodeSelector:
+        kubernetes.io/os: linux
+        sounio.dev/accelerator-class: gpu
+        sounio.dev/orangefs-client: 'true'
+        sounio.dev/pool: gpu-batch
+        sounio.dev/slurm-worker-gpuorangefs: 'true'
+      priorityClassName: ''
+      tolerations:
+      - effect: NoSchedule
+        key: sounio.dev/pool
+        operator: Equal
+        value: gpu-batch
+      - effect: NoSchedule
+        key: sounio.dev/compute
+        operator: Equal
+        value: heavy
+      volumes:
+      - hostPath:
+          path: /var/lib/cephfs-slurm/training
+          type: Directory
+        name: orangefs-training
+      - hostPath:
+          path: /usr/bin/nvidia-smi
+          type: File
+        name: host-nvidia-smi
+      - hostPath:
+          path: /lib/x86_64-linux-gnu/libnvidia-ml.so.1
+          type: File
+        name: host-libnvidia-ml
+      - hostPath:
+          path: /lib/x86_64-linux-gnu/libcuda.so.1
+          type: File
+        name: host-libcuda
+      - hostPath:
+          path: /usr/lib/x86_64-linux-gnu/libnvidia-ptxjitcompiler.so.1
+          type: File
+        name: host-libnvidia-ptxjitcompiler
+      - hostPath:
+          path: /scratch
+          type: Directory
+        name: scratch
+    replicas: 2
     scalingMode: DaemonSet
-    taintKubeNodes: false
-    workloadDisruptionProtection: true
     slurmd:
-      image:
-        repository: 192.168.3.207:5003/slurmd-sounio
-        tag: 25.11-uid1000-git-20260720
+      env: []
+      image: 192.168.3.207:5003/slurmd-sounio@sha256:8e9ed8a5fcf6683ec87fc2fbde0402802338e0c785cfcfd0104d52593c2399ca
       imagePullPolicy: IfNotPresent
       lifecycle:
         postStart:
           exec:
             command:
-              - /bin/bash
-              - -lc
-              - ldconfig
+            - /bin/bash
+            - -lc
+            - ldconfig
       resources:
-        requests:
-          cpu: "2"
-          memory: 4Gi
         limits:
-          cpu: "120"
+          cpu: '120'
           memory: 64Gi
+        requests:
+          cpu: '2'
+          memory: 4Gi
       volumeMounts:
-        - name: orangefs-training
-          mountPath: /orangefs/training
-        - name: host-nvidia-smi
-          mountPath: /host-nvidia/nvidia-smi
-          readOnly: true
-        - name: host-nvidia-smi
-          mountPath: /usr/bin/nvidia-smi
-          readOnly: true
-        - name: host-libnvidia-ml
-          mountPath: /host-nvidia/libnvidia-ml.so.1
-          readOnly: true
-        - name: host-libnvidia-ml
-          mountPath: /lib/x86_64-linux-gnu/libnvidia-ml.so.1
-          readOnly: true
-        - name: host-libcuda
-          mountPath: /host-nvidia/libcuda.so.1
-          readOnly: true
-        - name: host-libcuda
-          mountPath: /lib/x86_64-linux-gnu/libcuda.so.1
-          readOnly: true
-        - name: host-libnvidia-ptxjitcompiler
-          mountPath: /host-nvidia/libnvidia-ptxjitcompiler.so.1
-          readOnly: true
-        - name: host-libnvidia-ptxjitcompiler
-          mountPath: /lib/x86_64-linux-gnu/libnvidia-ptxjitcompiler.so.1
-          readOnly: true
-        - name: host-libnvidia-ptxjitcompiler
-          mountPath: /usr/lib/x86_64-linux-gnu/libnvidia-ptxjitcompiler.so.1
-          readOnly: true
-    logfile:
-      image:
-        repository: docker.io/library/alpine
-        tag: latest
-      imagePullPolicy: IfNotPresent
-    extraConfMap:
-      Features:
-        - scratch
-        - gpu
-        - k8s
-      Gres:
-        - gpu:1
-    podSpec:
-      dnsConfig:
-        searches:
-          - slurm-workers-slurm-pilot.slurm-pilot.svc.cluster.local
-          - slurm-pilot.svc.cluster.local
-          - svc.cluster.local
-          - cluster.local
-      hostAliases:
-        - ip: 10.96.32.209
-          hostnames:
-            - slurm-pilot-accounting
-            - slurm-pilot-accounting.slurm-pilot
-            - slurm-pilot-accounting.slurm-pilot.svc.cluster.local
-        - ip: 10.96.111.82
-          hostnames:
-            - slurm-pilot-controller
-            - slurm-pilot-controller.slurm-pilot
-            - slurm-pilot-controller.slurm-pilot.svc.cluster.local
-            - slurm-pilot-controller-0
-      nodeSelector:
-        kubernetes.io/os: linux
-        sounio.dev/orangefs-client: "true"
-        sounio.dev/pool: gpu-batch
-        sounio.dev/accelerator-class: gpu
-        sounio.dev/slurm-worker-gpuorangefs: "true"
-      tolerations:
-        - key: sounio.dev/pool
-          operator: Equal
-          value: gpu-batch
-          effect: NoSchedule
-        - key: sounio.dev/compute
-          operator: Equal
-          value: heavy
-          effect: NoSchedule
-      volumes:
-        - name: orangefs-training
-          hostPath:
-            path: /var/lib/cephfs-slurm/training
-            type: Directory
-        - name: host-nvidia-smi
-          hostPath:
-            path: /usr/bin/nvidia-smi
-            type: File
-        - name: host-libnvidia-ml
-          hostPath:
-            path: /lib/x86_64-linux-gnu/libnvidia-ml.so.1
-            type: File
-        - name: host-libcuda
-          hostPath:
-            path: /lib/x86_64-linux-gnu/libcuda.so.1
-            type: File
-        - name: host-libnvidia-ptxjitcompiler
-          hostPath:
-            path: /usr/lib/x86_64-linux-gnu/libnvidia-ptxjitcompiler.so.1
-            type: File
-
+      - mountPath: /orangefs/training
+        mountPropagation: HostToContainer
+        name: orangefs-training
+      - mountPath: /host-nvidia/nvidia-smi
+        name: host-nvidia-smi
+        readOnly: true
+      - mountPath: /usr/bin/nvidia-smi
+        name: host-nvidia-smi
+        readOnly: true
+      - mountPath: /host-nvidia/libnvidia-ml.so.1
+        name: host-libnvidia-ml
+        readOnly: true
+      - mountPath: /lib/x86_64-linux-gnu/libnvidia-ml.so.1
+        name: host-libnvidia-ml
+        readOnly: true
+      - mountPath: /host-nvidia/libcuda.so.1
+        name: host-libcuda
+        readOnly: true
+      - mountPath: /lib/x86_64-linux-gnu/libcuda.so.1
+        name: host-libcuda
+        readOnly: true
+      - mountPath: /host-nvidia/libnvidia-ptxjitcompiler.so.1
+        name: host-libnvidia-ptxjitcompiler
+        readOnly: true
+      - mountPath: /lib/x86_64-linux-gnu/libnvidia-ptxjitcompiler.so.1
+        name: host-libnvidia-ptxjitcompiler
+        readOnly: true
+      - mountPath: /usr/lib/x86_64-linux-gnu/libnvidia-ptxjitcompiler.so.1
+        name: host-libnvidia-ptxjitcompiler
+        readOnly: true
+      - mountPath: /scratch
+        mountPropagation: HostToContainer
+        name: scratch
+    taintKubeNodes: false
+    updateStrategy:
+      type: OnDelete
+    workloadDisruptionProtection: true
+  slinky:
+    enabled: false
 partitions:
+  all:
+    configMap:
+      Default: 'YES'
+      MaxTime: UNLIMITED
+      State: UP
+    enabled: false
+    nodesets:
+    - ALL
   cpu-ops:
-    enabled: true
-    nodesets:
-      - cpuops
     configMap:
-      Default: "NO"
+      Default: 'NO'
       MaxTime: UNLIMITED
-      State: UP
       OverSubscribe: EXCLUSIVE
+      State: UP
+    enabled: false
+    nodesets:
+    - cpuops
   gpu-orangefs:
-    enabled: true
-    nodesets:
-      - gpuorangefs
     configMap:
-      Default: "YES"
+      Default: 'YES'
       MaxTime: UNLIMITED
-      State: UP
       OverSubscribe: EXCLUSIVE
-
+      State: UP
+    enabled: false
+    nodesets:
+    - gpuorangefs
+    - gpuorangefs-multi
+restapi:
+  podSpec:
+    nodeSelector:
+      kubernetes.io/os: linux
+      node-role.kubernetes.io/control-plane: ''
+    tolerations:
+    - effect: NoSchedule
+      key: node-role.kubernetes.io/control-plane
+      operator: Exists
+  replicas: 1
 vendor:
   nvidia:
     dcgm:
       enabled: false
+jwtKey:
+  create: true
+  annotations: {}
+  secretRef:
+    name: slurm-pilot-auth-jwt
+    key: jwt.key

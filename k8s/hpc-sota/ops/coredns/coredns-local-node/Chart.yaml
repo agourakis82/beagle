@@ -1,0 +1,5 @@
+apiVersion: v2
+name: coredns-local-node
+description: Per-node CoreDNS replica (kube-dns internalTrafficPolicy Local). Reconstructed 2026-10-25 from release coredns-dl380 manifest.
+type: application
+version: 0.1.0

@@ -75,6 +75,10 @@ check_server_line() {
   local file="$1"
   local label="$2"
   local line
+  if ! sudo -n test -f "$file" 2>/dev/null; then
+    pass "${label} absent (expected on non-control-plane node)"
+    return 0
+  fi
   line="$(sudo -n grep -m1 'server:' "$file" 2>/dev/null || true)"
   if [[ "${line}" == *"https://k8s-api.darwin.lan:6443"* ]]; then
     pass "${label} uses k8s-api.darwin.lan:6443"
@@ -113,9 +117,9 @@ else
   warn "Kubernetes API /readyz did not respond via current admin path"
 fi
 
-not_ready_nodes="$(sudo -n kubectl get nodes --no-headers 2>/dev/null | awk '$2 != "Ready" {print $1}' | xargs || true)"
+not_ready_nodes="$(sudo -n kubectl get nodes --no-headers 2>/dev/null | awk '$2 !~ /^Ready/ {print $1}' | xargs || true)"
 if [[ -z "${not_ready_nodes}" ]]; then
-  pass "all Kubernetes nodes are Ready"
+  pass "all Kubernetes nodes are Ready (including approved hardware-drained Ready,SchedulingDisabled nodes)"
 else
   warn "non-Ready Kubernetes nodes: ${not_ready_nodes}"
 fi

@@ -1,0 +1,107 @@
+# Values do release Helm darwin-observability (kube-prometheus-stack 82.10.5, ns darwin-platform).
+# Exportado de "helm get values" (rev 4) em 2026-11-23; prometheusSpec.resources alinhado ao CR ao vivo (Infra Sounio, 09:03 BRT).
+# Antes: requests 300m/768Mi, limits 1/2Gi -> OOMKilled no replay do WAL.
+alertmanager:
+  alertmanagerSpec:
+    replicas: 1
+    resources:
+      limits:
+        cpu: 300m
+        memory: 256Mi
+      requests:
+        cpu: 100m
+        memory: 128Mi
+  enabled: true
+  service:
+    type: ClusterIP
+coreDns:
+  enabled: true
+defaultRules:
+  create: false
+fullnameOverride: darwin-observability
+grafana:
+  adminUser: admin
+  enabled: true
+  ingress:
+    enabled: false
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  service:
+    type: ClusterIP
+  serviceMonitor:
+    enabled: true
+  sidecar:
+    dashboards:
+      searchNamespace: darwin-platform
+    datasources:
+      alertmanager:
+        enabled: false
+kube-state-metrics:
+  resources:
+    limits:
+      cpu: 300m
+      memory: 384Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+kubeApiServer:
+  enabled: true
+kubeControllerManager:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubelet:
+  enabled: true
+nodeExporter:
+  enabled: false
+prometheus:
+  enabled: true
+  prometheusSpec:
+    evaluationInterval: 30s
+    replicas: 1
+    resources:
+      limits:
+        cpu: "1"
+        memory: 2Gi
+      requests:
+        cpu: 300m
+        memory: 768Mi
+    retention: 24h
+    scrapeInterval: 30s
+    storageSpec: {}
+  service:
+    type: ClusterIP
+  serviceMonitor:
+    enabled: true
+prometheus-node-exporter:
+  hostNetwork: false
+  hostPID: false
+prometheusOperator:
+  admissionWebhooks:
+    enabled: false
+  prometheusConfigReloader:
+    resources:
+      limits:
+        cpu: 200m
+        memory: 256Mi
+      requests:
+        cpu: 100m
+        memory: 128Mi
+  resources:
+    limits:
+      cpu: 400m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  tls:
+    enabled: false

@@ -1,0 +1,196 @@
+apiVersion: slinky.slurm.net/v1beta1
+kind: Controller
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"slinky.slurm.net/v1beta1","kind":"Controller","metadata":{"annotations":{"meta.helm.sh/release-name":"slurm-pilot","meta.helm.sh/release-namespace":"slurm-pilot"},"creationTimestamp":"2026-04-05T12:46:05Z","generation":22,"labels":{"app.kubernetes.io/managed-by":"Helm","app.kubernetes.io/part-of":"slurm","app.kubernetes.io/version":"25.11","helm.sh/chart":"slurm-1.1.0-rc1"},"name":"slurm-pilot","namespace":"slurm-pilot","resourceVersion":"41368760","uid":"c1ccbd37-541c-447e-80ef-3541936e01f8"},"spec":{"accountingRef":{"name":"slurm-pilot","namespace":"slurm-pilot"},"clusterName":"beagle-slurm-pilot","configFileRefs":[{"name":"slurm-pilot-config-extra"}],"epilogScriptRefs":[{"name":"slurm-pilot-epilog-dcgm"}],"external":false,"extraConf":"PriorityType=priority/multifactor\nPriorityWeightAge=100\nPriorityWeightQOS=10000\nSchedulerType=sched/backfill\nSelectType=select/cons_tres\nSelectTypeParameters=CR_Core_Memory\nPartitionName=all Nodes=ALL Default=YES MaxTime=UNLIMITED State=UP\nPartitionName=cpu-ops Nodes=cpuops Default=NO MaxTime=UNLIMITED OverSubscribe=EXCLUSIVE State=UP\nPartitionName=gpu-orangefs Nodes=gpuorangefs Default=YES MaxTime=UNLIMITED OverSubscribe=EXCLUSIVE State=UP\nSlurmctldParameters=enable_configless\n","jwtKeyRef":{"key":"jwt.key","name":"slurm-pilot-auth-jwt"},"logfile":{"image":"docker.io/library/alpine:latest","imagePullPolicy":"IfNotPresent"},"metrics":{"enabled":false,"serviceMonitor":{"annotations":{},"enabled":false,"endpoints":[{"path":"/metrics/jobs"},{"path":"/metrics/nodes"},{"path":"/metrics/partitions"},{"path":"/metrics/scheduler"}],"interval":"30s","labels":{},"scrapeTimeout":"25s"}},"persistence":{"accessModes":["ReadWriteOnce"],"enabled":true,"existingClaim":"","resources":{"requests":{"storage":"8Gi"}},"storageClassName":"ceph-rbd-ssd"},"prologScriptRefs":[{"name":"slurm-pilot-prolog-dcgm"}],"reconfigure":{"image":"ghcr.io/slinkyproject/slurmctld:25.11-ubuntu24.04","imagePullPolicy":"IfNotPresent"},"service":{"metadata":{},"spec":{}},"slurmKeyRef":{"key":"slurm.key","name":"slurm-pilot-auth-slurm"},"slurmctld":{"args":[],"image":"ghcr.io/slinkyproject/slurmctld:25.11-ubuntu24.04","imagePullPolicy":"IfNotPresent","livenessProbe":{"failureThreshold":6,"periodSeconds":20,"successThreshold":1,"tcpSocket":{"port":"slurmctld"},"timeoutSeconds":2},"readinessProbe":{"failureThreshold":6,"periodSeconds":10,"successThreshold":1,"tcpSocket":{"port":"slurmctld"},"timeoutSeconds":2},"resources":{},"securityContext":{"allowPrivilegeEscalation":true,"capabilities":{"add":["SYS_ADMIN","NET_ADMIN"]},"privileged":true,"runAsGroup":0,"runAsNonRoot":false,"runAsUser":0},"startupProbe":{"failureThreshold":18,"periodSeconds":10,"successThreshold":1,"tcpSocket":{"port":"slurmctld"},"timeoutSeconds":2}},"template":{"metadata":{"labels":{"app.kubernetes.io/managed-by":"Helm","app.kubernetes.io/part-of":"slurm","app.kubernetes.io/version":"25.11","helm.sh/chart":"slurm-1.1.0-rc1"}},"spec":{"affinity":{},"hostAliases":[{"hostnames":["slurm-pilot-accounting","slurm-pilot-accounting.slurm-pilot","slurm-pilot-accounting.slurm-pilot.svc.cluster.local"],"ip":"10.96.32.209"},{"hostnames":["slurm-pilot-controller","slurm-pilot-controller.slurm-pilot","slurm-pilot-controller.slurm-pilot.svc.cluster.local"],"ip":"10.96.111.82"}],"initContainers":[{"command":["sh","-c","set -eux\nmkdir -p /run/slurmctld /var/log/slurm /var/spool/slurmctld/beagle-slurm-pilot\nchown 401:401 /run /run/slurmctld /var/log/slurm /var/spool/slurmctld/beagle-slurm-pilot\nchmod 2775 /run/slurmctld /var/log/slurm /var/spool/slurmctld/beagle-slurm-pilot\n"],"image":"ghcr.io/slinkyproject/slurmctld:25.11-ubuntu24.04","name":"fix-slurm-runtime-perms","securityContext":{"runAsGroup":0,"runAsNonRoot":false,"runAsUser":0},"volumeMounts":[{"mountPath":"/run","name":"run"},{"mountPath":"/run/slurmctld","name":"slurm-authsocket"},{"mountPath":"/var/log/slurm","name":"slurm-logfile"},{"mountPath":"/var/spool/slurmctld/beagle-slurm-pilot","name":"statesave"}]}],"nodeSelector":{"kubernetes.io/hostname":"r770-proxmox","kubernetes.io/os":"linux","sounio.dev/compute":"heavy"},"priorityClassName":"","resources":{},"securityContext":{"seccompProfile":{"type":"Unconfined"}},"tolerations":[{"effect":"NoSchedule","key":"sounio.dev/pool","operator":"Equal","value":"gpu-batch"},{"effect":"NoSchedule","key":"sounio.dev/compute","operator":"Equal","value":"heavy"}]}}},"status":{}}
+    meta.helm.sh/release-name: slurm-pilot
+    meta.helm.sh/release-namespace: slurm-pilot
+  creationTimestamp: "2026-04-05T12:46:05Z"
+  generation: 54
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: slurm
+    app.kubernetes.io/version: "25.11"
+    helm.sh/chart: slurm-1.1.0-rc1
+  name: slurm-pilot
+  namespace: slurm-pilot
+  resourceVersion: "266731600"
+  uid: c1ccbd37-541c-447e-80ef-3541936e01f8
+spec:
+  accountingRef:
+    name: slurm-pilot
+    namespace: slurm-pilot
+  clusterName: beagle-slurm-pilot
+  configFileRefs:
+  - name: slurm-pilot-config-extra
+  epilogScriptRefs:
+  - name: slurm-pilot-epilog-dcgm
+  external: false
+  extraConf: |
+    ScronParameters=enable
+    TmpFS=/scratch
+    JobContainerType=job_container/tmpfs
+    GresTypes=gpu,fpga
+    PreemptType=preempt/qos
+    PreemptMode=REQUEUE
+    PreemptExemptTime=00:02:00
+    PriorityType=priority/multifactor
+    PriorityWeightAge=100
+    PriorityWeightQOS=10000
+    SchedulerType=sched/backfill
+    SelectType=select/cons_tres
+    SelectTypeParameters=CR_Core_Memory
+    MailProg=/bin/true
+    MpiDefault=pmix
+    DefMemPerCPU=2048
+    DebugFlags=NO_CONF_HASH
+    AccountingStorageTRES=gres/gpu,gres/gpu:a5000,gres/gpu:quadro_rtx_8000,gres/gpu:gb10,gres/gpu:rtx4000ada,gres/gpu:l4,gres/gpu:radeon,gres/fpga,gres/fpga:u250
+    PartitionName=all Nodes=cpuops,gpuorangefs,gpuorangefs-multi,dl380,dl380p Default=YES MaxTime=UNLIMITED State=UP OverSubscribe=NO DefMemPerCPU=2048 DenyAccounts=pireus-agent
+    PartitionName=gpu-orangefs Nodes=gpuorangefs,gpuorangefs-multi Default=NO MaxTime=UNLIMITED OverSubscribe=NO DefMemPerCPU=4096 State=UP DenyAccounts=pireus-agent
+    PartitionName=cpu-ops Nodes=cpuops Default=NO MaxTime=UNLIMITED OverSubscribe=NO State=UP
+    PartitionName=cpu-hpc Nodes=dl380,dl380p,gpuorangefs-multi-r740-proxmox Default=NO MaxTime=UNLIMITED State=UP OverSubscribe=NO DefMemPerCPU=2048 DenyAccounts=pireus-agent
+    PartitionName=fpga Nodes=dl380 Default=NO MaxTime=UNLIMITED State=UP DefMemPerCPU=4096 MaxMemPerNode=65536 OverSubscribe=NO
+    PartitionName=bench Nodes=gpuorangefs-r770-proxmox Default=NO MaxTime=60 State=UP OverSubscribe=EXCLUSIVE DefMemPerNode=8192
+    PartitionName=pireus-agent Nodes=gpuorangefs-multi-r740-proxmox Default=NO MaxTime=00:30:00 AllowAccounts=pireus-agent OverSubscribe=NO State=UP
+    PartitionName=spark-pair Nodes=gpuorangefs-multi-spark-8e54,gpuorangefs-multi-spark-3c59 Default=NO MaxTime=UNLIMITED State=UP OverSubscribe=NO DefMemPerCPU=4096 DenyAccounts=pireus-agent
+    SchedulerParameters=bf_continue,bf_window=43200,bf_resolution=600,bf_interval=30,bf_max_job_test=1000
+    PrologEpilogTimeout=300
+    AccountingStorageEnforce=associations,limits,qos
+    PropagateResourceLimitsExcept=MEMLOCK
+    TaskProlog=/usr/local/bin/darwin-task-prolog.sh
+  jwtKeyRef:
+    key: jwt.key
+    name: slurm-pilot-auth-jwt
+  logfile:
+    image: docker.io/library/alpine:latest
+    imagePullPolicy: IfNotPresent
+  metrics:
+    enabled: true
+    serviceMonitor:
+      annotations: {}
+      enabled: true
+      endpoints:
+      - path: /metrics/jobs
+      - path: /metrics/nodes
+      - path: /metrics/partitions
+      - path: /metrics/scheduler
+      interval: 30s
+      labels:
+        release: darwin-observability
+      scrapeTimeout: 25s
+  persistence:
+    accessModes:
+    - ReadWriteOnce
+    enabled: true
+    existingClaim: ""
+    resources:
+      requests:
+        storage: 8Gi
+    storageClassName: ceph-rbd-ssd
+  prologScriptRefs:
+  - name: slurm-pilot-prolog-dcgm
+  reconfigure:
+    image: ghcr.io/slinkyproject/slurmctld:25.11-ubuntu24.04
+    imagePullPolicy: IfNotPresent
+  service:
+    metadata: {}
+    spec: {}
+  slurmKeyRef:
+    key: slurm.key
+    name: slurm-pilot-auth-slurm
+  slurmctld:
+    args: []
+    image: ghcr.io/slinkyproject/slurmctld:25.11-ubuntu24.04
+    imagePullPolicy: IfNotPresent
+    livenessProbe:
+      failureThreshold: 6
+      periodSeconds: 20
+      successThreshold: 1
+      tcpSocket:
+        port: slurmctld
+      timeoutSeconds: 2
+    readinessProbe:
+      failureThreshold: 6
+      periodSeconds: 10
+      successThreshold: 1
+      tcpSocket:
+        port: slurmctld
+      timeoutSeconds: 2
+    resources: {}
+    securityContext:
+      allowPrivilegeEscalation: true
+      capabilities:
+        add:
+        - SYS_ADMIN
+        - NET_ADMIN
+      privileged: true
+      runAsGroup: 0
+      runAsNonRoot: false
+      runAsUser: 0
+    startupProbe:
+      failureThreshold: 18
+      periodSeconds: 10
+      successThreshold: 1
+      tcpSocket:
+        port: slurmctld
+      timeoutSeconds: 2
+    volumeMounts:
+    - mountPath: /etc/passwd
+      name: pireus-nss
+      readOnly: true
+      subPath: passwd
+    - mountPath: /etc/group
+      name: pireus-nss
+      readOnly: true
+      subPath: group
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/part-of: slurm
+        app.kubernetes.io/version: "25.11"
+        helm.sh/chart: slurm-1.1.0-rc1
+    spec:
+      affinity: {}
+      initContainers:
+      - command:
+        - sh
+        - -c
+        - |
+          set -eux
+          mkdir -p /run/slurmctld /var/log/slurm /var/spool/slurmctld/beagle-slurm-pilot
+          chown 401:401 /run /run/slurmctld /var/log/slurm /var/spool/slurmctld/beagle-slurm-pilot
+          chmod 2775 /run/slurmctld /var/log/slurm /var/spool/slurmctld/beagle-slurm-pilot
+        image: docker.io/library/alpine:latest
+        name: fix-slurm-runtime-perms
+        securityContext:
+          runAsGroup: 0
+          runAsNonRoot: false
+          runAsUser: 0
+        volumeMounts:
+        - mountPath: /run
+          name: run
+        - mountPath: /run/slurmctld
+          name: slurm-authsocket
+        - mountPath: /var/log/slurm
+          name: slurm-logfile
+        - mountPath: /var/spool/slurmctld/beagle-slurm-pilot
+          name: statesave
+      nodeSelector:
+        kubernetes.io/os: linux
+        node-role.kubernetes.io/control-plane: ""
+      priorityClassName: ""
+      resources: {}
+      securityContext:
+        seccompProfile:
+          type: Unconfined
+      tolerations:
+      - effect: NoSchedule
+        key: node-role.kubernetes.io/control-plane
+        operator: Exists
+      volumes:
+      - configMap:
+          name: slurm-pilot-controller-nss
+        name: pireus-nss
+status: {}

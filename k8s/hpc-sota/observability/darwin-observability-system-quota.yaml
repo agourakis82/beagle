@@ -1,0 +1,15 @@
+# Source of truth for the darwin-observability-system ResourceQuota.
+# Previously applied ad hoc (no file in repo). Memory raised 2026-10-27 so
+# darwin-node-exporter fits on all 8 nodes (incl. dl380p-proxmox) alongside dcgm-exporters.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: darwin-observability-system-quota
+  namespace: darwin-observability-system
+spec:
+  hard:
+    limits.cpu: "2"
+    limits.memory: 5Gi
+    pods: "16"
+    requests.cpu: "1"
+    requests.memory: 2560Mi

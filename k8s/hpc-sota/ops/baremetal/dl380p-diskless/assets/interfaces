@@ -1,0 +1,13 @@
+auto lo
+iface lo inet loopback
+
+auto underlay0
+iface underlay0 inet static
+    address 10.100.100.6/24
+    mtu 9000
+
+auto corosync0
+iface corosync0 inet static
+    address 10.255.255.6/32
+    pre-up ip link add corosync0 type dummy || true
+    post-down ip link del corosync0 || true

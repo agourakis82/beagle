@@ -2,7 +2,7 @@ spec:
   template:
     spec:
       nodeSelector:
-        kubernetes.io/hostname: r770-proxmox
+        kubernetes.io/hostname: dl380p-proxmox  # 2026-11-16: r770 NotReady
       tolerations:
         - key: sounio.dev/pool
           operator: Equal

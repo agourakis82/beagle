@@ -1,0 +1,53 @@
+#!/bin/sh
+set -e
+
+PREREQ="udev"
+prereqs() { echo "$PREREQ"; }
+case "${1:-}" in
+  prereqs) prereqs; exit 0 ;;
+esac
+
+. /scripts/functions
+
+TARGET_MAC="e4:3d:1a:b3:bf:90"
+TARGET_ADDR="10.100.100.6/24"
+TARGET_IP="10.100.100.4"
+TARGET_NQN="nqn.2026-10.dev.sounio:boot-dl380p-2m221201bl"
+
+modprobe bnxt_en || true
+modprobe nvme_tcp
+
+iface=""
+tries=0
+while [ "$tries" -lt 30 ] && [ -z "$iface" ]; do
+  for address_file in /sys/class/net/*/address; do
+    [ -r "$address_file" ] || continue
+    if [ "$(cat "$address_file")" = "$TARGET_MAC" ]; then
+      iface="$(basename "$(dirname "$address_file")")"
+      break
+    fi
+  done
+  [ -n "$iface" ] || sleep 1
+  tries=$((tries + 1))
+done
+
+if [ -z "$iface" ]; then
+  panic "NVMe-oF root NIC $TARGET_MAC was not found"
+fi
+
+ethtool -L "$iface" combined 1 || true
+ethtool -K "$iface" tso off gso off gro off lro off || true
+ip link set "$iface" mtu 9000 up
+ip address replace "$TARGET_ADDR" dev "$iface"
+
+tries=0
+while [ "$tries" -lt 30 ]; do
+  if nvme connect -t tcp -a "$TARGET_IP" -s 4420 -n "$TARGET_NQN" -i 1; then
+    udevadm settle
+    exit 0
+  fi
+  sleep 1
+  tries=$((tries + 1))
+done
+
+panic "Unable to connect NVMe-oF root namespace $TARGET_NQN"

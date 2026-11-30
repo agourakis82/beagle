@@ -1,0 +1,124 @@
+# Values do release Helm darwin-observability (kube-prometheus-stack 82.10.5, ns darwin-platform).
+# Exportado de "helm get values" (rev 4) em 2026-11-23; prometheusSpec.resources alinhado ao CR ao vivo (Infra Sounio, 09:03 BRT).
+# Antes: requests 300m/768Mi, limits 1/2Gi -> OOMKilled no replay do WAL.
+alertmanager:
+  alertmanagerSpec:
+    replicas: 1
+    resources:
+      limits:
+        cpu: 300m
+        memory: 256Mi
+      requests:
+        cpu: 100m
+        memory: 128Mi
+  enabled: true
+  service:
+    type: ClusterIP
+coreDns:
+  enabled: true
+defaultRules:
+  create: false
+fullnameOverride: darwin-observability
+grafana:
+  adminUser: admin
+  admin:
+    # Senha vem do Secret existente (antes gerado pelo chart); evita que cada helm upgrade troque a senha.
+    existingSecret: darwin-observability-grafana
+    userKey: admin-user
+    passwordKey: admin-password
+  enabled: true
+  ingress:
+    enabled: false
+  # Alinhado ao estado ao vivo (2026-11-23): limite 1Gi e revisionHistoryLimit 3 já estavam no Deployment.
+  revisionHistoryLimit: 3
+  resources:
+    limits:
+      cpu: 500m
+      memory: 1Gi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  service:
+    type: ClusterIP
+  serviceMonitor:
+    enabled: true
+  sidecar:
+    dashboards:
+      searchNamespace: darwin-platform
+    datasources:
+      alertmanager:
+        enabled: false
+kube-state-metrics:
+  resources:
+    limits:
+      cpu: 300m
+      memory: 384Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+kubeApiServer:
+  enabled: true
+kubeControllerManager:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubelet:
+  enabled: true
+nodeExporter:
+  enabled: false
+prometheus:
+  enabled: true
+  prometheusSpec:
+    evaluationInterval: 30s
+    replicas: 1
+    resources:
+      limits:
+        cpu: "2"
+        memory: 8Gi
+      requests:
+        cpu: 300m
+        memory: 4Gi
+    retention: 24h
+    # Limite de tamanho do TSDB dentro do PVC de 20Gi (2026-11-23).
+    retentionSize: 15GB
+    scrapeInterval: 30s
+    # PVC no Ceph RBD SSD (Retain) no lugar do emptyDir (aprovado 23/11 09:19 BRT).
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: ceph-rbd-ssd-checkpoints
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 20Gi
+  service:
+    type: ClusterIP
+  serviceMonitor:
+    enabled: true
+prometheus-node-exporter:
+  hostNetwork: false
+  hostPID: false
+prometheusOperator:
+  admissionWebhooks:
+    enabled: false
+  prometheusConfigReloader:
+    resources:
+      limits:
+        cpu: 200m
+        memory: 256Mi
+      requests:
+        cpu: 100m
+        memory: 128Mi
+  resources:
+    limits:
+      cpu: 400m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  tls:
+    enabled: false

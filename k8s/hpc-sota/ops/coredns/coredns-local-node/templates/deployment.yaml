@@ -1,0 +1,79 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  namespace: kube-system
+  labels:
+    k8s-app: kube-dns
+    sounio.dev/motivo: dns-local-{{ trimPrefix "coredns-" .Release.Name }}
+  annotations:
+    sounio.dev/porque: Helm-managed local CoreDNS replica required by kube-dns internalTrafficPolicy Local on {{ .Values.nodeName }}.
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      k8s-app: kube-dns
+      sounio.dev/motivo: dns-local-{{ trimPrefix "coredns-" .Release.Name }}
+  template:
+    metadata:
+      labels:
+        k8s-app: kube-dns
+        sounio.dev/motivo: dns-local-{{ trimPrefix "coredns-" .Release.Name }}
+    spec:
+      serviceAccountName: coredns
+      priorityClassName: system-cluster-critical
+      dnsPolicy: Default
+      nodeSelector:
+        kubernetes.io/hostname: {{ required "nodeName" .Values.nodeName | quote }}
+      tolerations:
+        - key: CriticalAddonsOnly
+          operator: Exists
+        - key: node-role.kubernetes.io/control-plane
+          effect: NoSchedule
+        - key: sounio.dev/pool
+          operator: Exists
+          effect: NoSchedule
+        - key: sounio.dev/compute
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: coredns
+          image: {{ .Values.image | quote }}
+          imagePullPolicy: IfNotPresent
+          args: ["-conf", "/etc/coredns/Corefile"]
+          ports:
+            - { name: dns, containerPort: 53, protocol: UDP }
+            - { name: dns-tcp, containerPort: 53, protocol: TCP }
+            - { name: metrics, containerPort: 9153, protocol: TCP }
+            - { name: liveness-probe, containerPort: 8080, protocol: TCP }
+            - { name: readiness-probe, containerPort: 8181, protocol: TCP }
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["NET_BIND_SERVICE"]
+          livenessProbe:
+            httpGet: { path: /health, port: liveness-probe }
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 5
+          readinessProbe:
+            httpGet: { path: /ready, port: readiness-probe }
+            periodSeconds: 10
+            timeoutSeconds: 1
+            failureThreshold: 3
+          volumeMounts:
+            - name: config-volume
+              mountPath: /etc/coredns
+              readOnly: true
+      volumes:
+        - name: config-volume
+          configMap:
+            name: coredns
+            items:
+              - key: Corefile
+                path: Corefile

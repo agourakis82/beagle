@@ -60,11 +60,7 @@ bootstrap_slurm_status() {
 
 bootstrap_orangefs_status() {
   if have_local_control_plane; then
-    echo "== OrangeFS runtime on t560 =="
-    sudo -n systemctl status orangefs-client-runtime.service --no-pager --lines=0
-    echo
-    echo "== OrangeFS mount =="
-    mount | grep pvfs2
+    lab_orangefs_status_local
   else
     lab_orangefs_status
   fi

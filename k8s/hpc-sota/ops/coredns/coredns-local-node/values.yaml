@@ -1,0 +1,8 @@
+nodeName: ""
+image: registry.k8s.io/coredns/coredns:v1.13.1
+resources:
+  limits:
+    memory: 170Mi
+  requests:
+    cpu: 100m
+    memory: 70Mi

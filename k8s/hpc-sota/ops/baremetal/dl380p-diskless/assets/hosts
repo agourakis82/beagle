@@ -1,0 +1,8 @@
+127.0.0.1 localhost
+10.100.100.6 dl380p-proxmox.local dl380p-proxmox
+192.168.3.168 r740-proxmox r740-proxmox.local
+10.100.100.2 k8s-api.darwin.lan
+
+::1 localhost ip6-localhost ip6-loopback
+ff02::1 ip6-allnodes
+ff02::2 ip6-allrouters

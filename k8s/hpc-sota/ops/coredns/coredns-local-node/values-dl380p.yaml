@@ -1,0 +1,2 @@
+# helm upgrade --install coredns-dl380p . -n kube-system -f values-dl380p.yaml
+nodeName: dl380p-proxmox

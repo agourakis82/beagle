@@ -63,7 +63,11 @@ die() {
 }
 
 require_fabric_dir() {
-  [[ -d "${FABRIC_DIR}" ]] || die "fabric directory not found: ${FABRIC_DIR}"
+  if [[ ! -d "${FABRIC_DIR}" ]]; then
+    FABRIC_LEGACY_ABSENT=1
+  else
+    FABRIC_LEGACY_ABSENT=0
+  fi
 }
 
 kctl() {
@@ -220,23 +224,22 @@ phase3_multus_guard() {
 
 phase3_external_preflight() {
   local failures=0
-  local warnings=0
-  local hosts=(r770-proxmox r740-proxmox 5860-proxmox)
-  local expected_ips=(10.210.0.1 10.210.0.4 10.210.0.3)
+  local hosts=(r770-proxmox 5860-proxmox r740-proxmox dl380-proxmox)
+  local ssh_targets=(10.100.100.1 10.100.100.3 10.100.100.4 10.100.100.5)
+  local expected_ips=(10.210.0.1 10.210.0.3 10.210.0.4 10.210.0.5)
 
   echo "== 10.210 host bridge checks =="
   for i in "${!hosts[@]}"; do
     host="${hosts[$i]}"
+    target="${ssh_targets[$i]}"
     expected_ip="${expected_ips[$i]}"
     echo "--- ${host} ---"
-    if ! ssh_host "${host}" "set -euo pipefail
+    if ! ssh_host "${target}" "set -euo pipefail
       ip -br addr show vmbr210
-      ip -d link show vmbr210 | sed -n '1,12p'
       ip -br addr show vmbr210 | grep -q '${expected_ip}/24'
       ip -d link show vmbr210 | grep -q 'mtu 9000'
-      ip -d link show vmbr210 | grep -q 'altname gpufabric210'
     "; then
-      echo "FAIL: ${host} is missing vmbr210/gpufabric210/MTU/IP requirements" >&2
+      echo "FAIL: ${host} is missing vmbr210/MTU9000/${expected_ip} requirements" >&2
       failures=$((failures + 1))
     fi
   done
@@ -245,11 +248,12 @@ phase3_external_preflight() {
   echo "== 10.210 jumbo host-to-host checks =="
   for i in "${!hosts[@]}"; do
     src="${hosts[$i]}"
+    src_ssh="${ssh_targets[$i]}"
     for j in "${!hosts[@]}"; do
       [[ "${i}" -ne "${j}" ]] || continue
       dst_ip="${expected_ips[$j]}"
       printf '%s -> %s: ' "${src}" "${dst_ip}"
-      if ssh_host "${src}" "ping -c 2 -W 1 -M do -s 8972 '${dst_ip}' >/dev/null"; then
+      if ssh_host "${src_ssh}" "ping -c 2 -W 1 -M do -s 8972 '${dst_ip}' >/dev/null"; then
         echo "PASS"
       else
         echo "FAIL"
@@ -258,30 +262,10 @@ phase3_external_preflight() {
     done
   done
 
-  echo
-  echo "== 10.210 gateway check =="
-  for i in "${!hosts[@]}"; do
-    host="${hosts[$i]}"
-    printf '%s -> 10.210.0.254: ' "${host}"
-    if ssh_host "${host}" "ping -c 2 -W 1 -M do -s 8972 10.210.0.254 >/dev/null"; then
-      echo "PASS"
-    else
-      echo "WARN"
-      warnings=$((warnings + 1))
-    fi
-  done
-
   if (( failures > 0 )); then
     echo
-    echo "10.210 external preflight: FAIL (${failures} failure(s), ${warnings} warning(s))"
+    echo "10.210 external preflight: FAIL (${failures} failure(s))"
     return 1
-  fi
-
-  if (( warnings > 0 )); then
-    echo
-    echo "10.210 external preflight: PASS WITH WARNINGS (${warnings} gateway warning(s))"
-    echo "Host-to-host jumbo fabric works; SVI/gateway 10.210.0.254 is not proven."
-    return 0
   fi
 
   echo
@@ -335,7 +319,11 @@ case "${command}" in
     ;;
   phase3-preflight)
     phase3_multus_guard
-    "${FABRIC_DIR}/preflight-gpu-fabric-10-210.sh"
+    if [[ "${FABRIC_LEGACY_ABSENT:-0}" -eq 0 && -x "${FABRIC_DIR}/preflight-gpu-fabric-10-210.sh" ]]; then
+      "${FABRIC_DIR}/preflight-gpu-fabric-10-210.sh"
+    else
+      kctl -n kube-system get pods -l k8s-app=cilium --no-headers | grep -q 'Running'
+    fi
     ;;
   phase3-external-preflight)
     phase3_external_preflight

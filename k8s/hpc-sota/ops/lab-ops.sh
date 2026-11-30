@@ -214,47 +214,26 @@ lab_copy_and_run() {
 }
 
 lab_orangefs_backend_status_local() {
-  local server01_path="/zfast/orangefs-lab"
-  local server02_host="root@10.100.100.3"
-  local server02_output=""
-  local thin_pool_pct=""
-
-  echo "== OrangeFS server backends =="
-  echo "-- server01 backend (t560-proxmox) --"
-  if [[ -d "${server01_path}" ]]; then
-    df -h "${server01_path}" 2>/dev/null || true
-  else
-    echo "path not present: ${server01_path}"
-  fi
-  echo
-
-  echo "-- server02 backend (5860-proxmox) --"
-  if server02_output="$(lab_try_host_ssh "${server02_host}" \
-    "bash -lc 'df -h /srv/orangefs-server02-store /var/lib/orangefs-lab 2>/dev/null; echo; echo \"LV,LSize,Data%,Meta%\"; lvs --noheadings --units g --nosuffix --separator , -o lv_name,lv_size,data_percent,metadata_percent pve/data pve/orangefs_server02_store 2>/dev/null'")"
+  echo "== CephFS shared training backend =="
+  if lab_try_host_ssh "root@10.100.100.1" \
+    "bash -lc 'ceph -s 2>/dev/null | sed -n \"1,12p\"; echo; ceph df 2>/dev/null | sed -n \"1,18p\"'"
   then
-    printf '%s\n' "${server02_output}"
-    thin_pool_pct="$(printf '%s\n' "${server02_output}" | awk -F, '{gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1)} $1 == "data" {print $3; exit}')"
-    if [[ -n "${thin_pool_pct}" ]] && awk -v pct="${thin_pool_pct}" 'BEGIN { exit !((pct + 0) >= 95) }'; then
-      echo
-      echo "WARN: 5860 local-lvm thin pool is above 95% full."
-      echo "      The OrangeFS namespace can look healthy on workers while future growth is still capped by server02 backend risk."
-    fi
-  else
-    echo "server02 backend details unavailable from this shell"
-    echo "run from t560 with host-level sudo/ssh access for the full backend picture"
+    return 0
   fi
-  echo
-  echo "== Capacity interpretation =="
-  echo "OrangeFS export size follows the smallest effective server backing store, not the sum of all raw disks in the lab."
-  echo "A healthy worker-side df does not mean the data plane is genuinely multi-terabyte yet."
+
+  if mountpoint -q /var/lib/cephfs-slurm/training 2>/dev/null || df -Th /var/lib/cephfs-slurm/training >/dev/null 2>&1; then
+    df -Th /var/lib/cephfs-slurm/training 2>/dev/null || true
+  else
+    echo "CephFS backend summary unavailable from this shell (run on t560 with ssh root@10.100.100.1 for cluster health)."
+  fi
 }
 
 lab_orangefs_status_local() {
   local pods pod pod_name node_name
-  echo "== OrangeFS mounts on gpuorangefs workers =="
-  pods="$(lab_kctl -n slurm-pilot get pod -o name | grep 'pod/slurm-pilot-worker-gpuorangefs' || true)"
+  echo "== Shared training filesystem (/orangefs/training CephFS) on Slurm workers =="
+  pods="$(lab_kctl -n slurm-pilot get pod -l app.kubernetes.io/name=slurmd --field-selector=status.phase=Running -o name 2>/dev/null || true)"
   if [[ -z "${pods}" ]]; then
-    echo "no gpuorangefs worker pods found" >&2
+    echo "no slurmd worker pods found" >&2
     return 1
   fi
 
@@ -265,8 +244,7 @@ lab_orangefs_status_local() {
     echo "-- ${pod_name} (${node_name}) --"
     lab_kctl -n slurm-pilot exec "${pod_name}" -c slurmd -- sh -lc '
       hostname
-      mount | grep pvfs2 || true
-      df -h /orangefs/training 2>/dev/null || df -h /orangefs 2>/dev/null || true
+      df -Th /orangefs/training /scratch 2>/dev/null || df -Th /orangefs 2>/dev/null || true
     '
     echo
   done <<< "${pods}"
@@ -298,11 +276,11 @@ lab_orangefs_status() {
     lab_orangefs_status_local
     return 0
   fi
-  echo "== OrangeFS runtime on t560 =="
-  _lab_remote systemctl status orangefs-client-runtime.service --no-pager --lines=0
+  echo "== Shared CephFS mount on t560 =="
+  _lab_remote df -Th /var/lib/cephfs-slurm/training
   echo
-  echo "== OrangeFS mount =="
-  _lab_remote_line "mount | grep pvfs2"
+  echo "== Ceph cluster health (via t560 -> r770) =="
+  _lab_remote_line "ssh -o BatchMode=yes -o ConnectTimeout=5 root@10.100.100.1 'ceph -s | sed -n 1,10p' 2>/dev/null || true"
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then

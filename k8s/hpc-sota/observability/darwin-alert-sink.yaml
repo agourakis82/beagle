@@ -60,6 +60,8 @@ spec:
               valueFrom: { secretKeyRef: { name: ntfy-auth, key: user, optional: true } }
             - name: NTFY_PASSWORD
               valueFrom: { secretKeyRef: { name: ntfy-auth, key: password, optional: true } }
+            - name: NTFY_TIMEOUT_S
+              value: "20"
           command:
             - /bin/sh
             - -lc

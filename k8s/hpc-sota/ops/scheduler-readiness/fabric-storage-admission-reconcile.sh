@@ -85,10 +85,10 @@ elif ! "${GPU_FABRIC_GATE}" phase3-external-preflight >/dev/null 2>&1; then
   state="Retry"
   reason="GpuFabricExternalPreflightFailed"
   message="GPU fabric 10.210 external host-to-host preflight failed"
-elif ! findmnt -T "${ORANGEFS_MOUNT}" -n -o FSTYPE 2>/dev/null | grep -qx 'pvfs2'; then
+elif ! (findmnt -T "${ORANGEFS_MOUNT}" -n -o FSTYPE 2>/dev/null | grep -qx 'pvfs2' || kctl -n slurm-pilot exec deploy/slurm-pilot-login-slinky -- test -d /orangefs/training >/dev/null 2>&1); then
   state="Retry"
-  reason="OrangeFSMountMissing"
-  message="OrangeFS mount is not active at ${ORANGEFS_MOUNT}"
+  reason="SharedStorageMountMissing"
+  message="Shared training filesystem is unavailable at ${ORANGEFS_MOUNT} and /orangefs/training"
 elif [[ ! -x "${GPU_LEASE}" ]]; then
   state="Retry"
   reason="MissingGpuLease"
@@ -101,7 +101,7 @@ else
     message="gpu-lease status could not be read"
   elif jq -e '
       any(.leases[]?;
-        ((.observed_owner // "") | IN("slurm-job", "kubernetes-pod", "host-process")) or
+        ((.observed_owner // "") | IN("slurm-job", "kubernetes-pod", "kubernetes-gpu-pod", "host-process", "host-gpu-process")) or
         ((.slurm_jobs // []) | length > 0) or
         ((.kubernetes_gpu_pods // []) | length > 0) or
         ((.host_gpu_processes // []) | length > 0)

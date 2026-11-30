@@ -1,0 +1,101 @@
+# Incidentes 13/11/2026 23:46 BRT (t560 sda, ST4000NM018B): timeouts de comando
+# em cascata, EIO, ext4 do root (pve-root) em somente leitura de emergencia,
+# no NotReady. Reboot em 14/11 09:16 BRT. SMART limpo (um Command_Timeout).
+# Causa provavel: controladora/backplane/firmware, pode repetir.
+#
+# O node-exporter nao expoe contador de erro de I/O (ioerr_cnt). Estas regras
+# usam sinais nativos que, no incidente, subiram antes do no cair:
+# latencia media >1s as 23:47 e utilizacao alta com throughput baixo as 23:45.
+# Coletor textfile de /sys/block/*/device/ioerr_cnt fica pendente do Infra
+# Sounio (diretorio textfile e root:root; sudo pede senha).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  annotations:
+    description: "Saude de disco e root somente leitura. Criado em 2026-11-14 apos o sda do t560 travar e o ext4 do root cair para ro."
+  labels:
+    app.kubernetes.io/part-of: darwin-observability
+    release: darwin-observability
+  name: darwin-node-disk-health-rules
+  namespace: darwin-platform
+spec:
+  groups:
+  - name: darwin-node-disk-health
+    rules:
+    - alert: DarwinNodeRootFilesystemReadOnly
+      annotations:
+        description: "O filesystem raiz de {{ $labels.node }} esta montado somente leitura. Sem gravacao o no degrada ate NotReady. Causa tipica: EIO no disco do sistema, como no t560 em 13/11/2026."
+        summary: "Root de {{ $labels.node }} esta somente leitura"
+      expr: |
+        node_filesystem_readonly{job="darwin-node-exporter",mountpoint="/"} == 1
+      for: 2m
+      labels:
+        domain: storage
+        notification_tier: real-incident
+        severity: critical
+    - alert: DarwinNodeDiskIOHighLatency
+      annotations:
+        description: "A latencia media de I/O de {{ $labels.device }} em {{ $labels.node }} esta em {{ $value | humanizeDuration }}. No incidente do t560 (13/11/2026) este sinal chegou a 2s as 23:47 BRT, um minuto apos o disco travar, bem acima dos ~20ms normais deste HDD. Pode ser timeout de comando, controladora ou firmware."
+        summary: "Latencia de I/O alta em {{ $labels.node }} {{ $labels.device }}"
+      expr: |
+        (
+          (
+            rate(node_disk_read_time_seconds_total{job="darwin-node-exporter",device=~"^(sd[a-z]+|nvme[0-9]+n[0-9]+|vd[a-z]+|xvd[a-z]+)$"}[5m])
+            + rate(node_disk_write_time_seconds_total{job="darwin-node-exporter",device=~"^(sd[a-z]+|nvme[0-9]+n[0-9]+|vd[a-z]+|xvd[a-z]+)$"}[5m])
+          )
+          /
+          (
+            rate(node_disk_reads_completed_total{job="darwin-node-exporter",device=~"^(sd[a-z]+|nvme[0-9]+n[0-9]+|vd[a-z]+|xvd[a-z]+)$"}[5m])
+            + rate(node_disk_writes_completed_total{job="darwin-node-exporter",device=~"^(sd[a-z]+|nvme[0-9]+n[0-9]+|vd[a-z]+|xvd[a-z]+)$"}[5m])
+          )
+        ) > 1
+      for: 2m
+      labels:
+        domain: storage
+        notification_tier: real-incident
+        severity: critical
+    - alert: DarwinNodeDiskStuckLowThroughput
+      annotations:
+        description: "{{ $labels.device }} em {{ $labels.node }} esta com utilizacao de I/O acima de 80% e throughput abaixo de 1 MiB/s ha 1m. Este foi o precursor do incidente do t560 as 23:45 BRT de 13/11/2026 (disco ocupado, quase sem progresso). Distingue de carga saudavel, que neste cluster vem com throughput bem maior."
+        summary: "Disco aparentemente travado em {{ $labels.node }} {{ $labels.device }}"
+      expr: |
+        (
+          rate(node_disk_io_time_seconds_total{job="darwin-node-exporter",device=~"^(sd[a-z]+|nvme[0-9]+n[0-9]+|vd[a-z]+|xvd[a-z]+)$"}[5m]) > 0.8
+        )
+        and
+        (
+          (
+            rate(node_disk_read_bytes_total{job="darwin-node-exporter",device=~"^(sd[a-z]+|nvme[0-9]+n[0-9]+|vd[a-z]+|xvd[a-z]+)$"}[5m])
+            + rate(node_disk_written_bytes_total{job="darwin-node-exporter",device=~"^(sd[a-z]+|nvme[0-9]+n[0-9]+|vd[a-z]+|xvd[a-z]+)$"}[5m])
+          ) < 1048576
+        )
+      for: 1m
+      labels:
+        domain: storage
+        notification_tier: real-incident
+        severity: critical
+    # ioerr/iotmo via textfile (disk-ioerr-metrics.timer, Infra Sounio, 14/11/2026).
+    # Contadores zeram no reboot e ja tem alguns ioerr benignos da sondagem: usar increase().
+    - alert: DarwinNodeDiskIOErrorsRising
+      annotations:
+        description: "{{ $labels.device }} em {{ $labels.node }} acumulou {{ $value | humanize }} erros de I/O (ioerr_cnt) em 10m. Antes do incidente do t560 de 13/11/2026 o sda chegou a milhoes."
+        summary: "Erros de I/O subindo em {{ $labels.node }} {{ $labels.device }}"
+      expr: |
+        # dl380 sda = leitor SD/MMC USB interno vazio: polling gera ioerr sem parar (Infra Sounio, 14/11).
+        (increase(node_disk_ioerr_total[10m]) unless on(node, device) node_disk_ioerr_total{node="dl380-proxmox",device="sda"}) >= 3
+      for: 0m
+      labels:
+        domain: storage
+        notification_tier: real-incident
+        severity: warning
+    - alert: DarwinNodeDiskCommandTimeout
+      annotations:
+        description: "{{ $labels.device }} em {{ $labels.node }} teve {{ $value | humanize }} timeout(s) de comando (iotmo_cnt) em 10m. Foi assim que o sda do t560 travou em 13/11/2026."
+        summary: "Timeout de comando de disco em {{ $labels.node }} {{ $labels.device }}"
+      expr: |
+        (increase(node_disk_iotmo_total[10m]) unless on(node, device) node_disk_iotmo_total{node="dl380-proxmox",device="sda"}) >= 1
+      for: 0m
+      labels:
+        domain: storage
+        notification_tier: real-incident
+        severity: critical

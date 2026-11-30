@@ -1,0 +1,823 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: clusterops-health-watch-script
+  namespace: slurm-pilot
+  labels:
+    app: clusterops-health-watch
+data:
+  health_watch.py: |
+    #!/usr/bin/env python3
+    """ClusterOps 30-minute health watch for slurm-pilot (PLAN §4 & §6)."""
+
+    from datetime import datetime, timezone, timedelta
+    import json
+    import os
+    import re
+    import subprocess
+    import sys
+    import urllib.error
+    import urllib.request
+
+    NS = os.environ.get("WATCH_NAMESPACE", "slurm-pilot")
+    STATE_CM = os.environ.get("STATE_CM", "clusterops-health-watch-state")
+    ALERTMANAGER_URL = os.environ.get(
+        "ALERTMANAGER_URL",
+        "http://darwin-observability-alertmanager.darwin-platform.svc:9093/api/v2/alerts",
+    )
+    CTRL_POD = "slurm-pilot-controller-0"
+    CTRL_CONTAINER = "slurmctld"
+
+    KNOWN_APPROVED_DRAINS = {
+        "cpuops-t560-proxmox": "Hardware_PCI1363_PERC_H355_and_ECC_B1_20261116",
+    }
+    EXPECTED_QOS_PRIORITY = {
+        "normal": "50",
+        "selfcompile": "150",
+        "gpuorangefs": "200",
+        "burst": "300",
+        "serving": "5",
+        "pireus-agent": "0",
+    }
+    SPARK_NODE_TO_HOST = {
+        "gpuorangefs-multi-spark-3c59": "spark-3c59",
+        "gpuorangefs-multi-spark-8e54": "spark-8e54",
+    }
+
+
+    def run(cmd, timeout=30):
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+
+
+    def kexec(pod, container, args, timeout=30):
+        return run(["kubectl", "-n", NS, "exec", pod, "-c", container, "--", *args], timeout=timeout)
+
+
+    def parse_slurm_kv(line):
+        """Parse Slurm `scontrol -o` Key=Value tokens cleanly."""
+        matches = list(re.finditer(r"(?:^|\s)([A-Za-z0-9_]+)=(?!\s)", line))
+        data = {}
+        for i, m in enumerate(matches):
+            key = m.group(1)
+            val_start = m.end()
+            val_end = matches[i + 1].start() if i + 1 < len(matches) else len(line)
+            data[key] = line[val_start:val_end].strip()
+        return data
+
+
+    def load_state():
+        res = run(["kubectl", "-n", NS, "get", "configmap", STATE_CM, "-o", "json"])
+        if res.returncode != 0:
+            return {"boot_times": {}, "drain_first_seen": {}}
+        try:
+            cm = json.loads(res.stdout)
+            raw = cm.get("data", {}).get("state.json", "{}")
+            state = json.loads(raw)
+            state.setdefault("boot_times", {})
+            state.setdefault("drain_first_seen", {})
+            return state
+        except Exception:
+            return {"boot_times": {}, "drain_first_seen": {}}
+
+
+    def save_state(state):
+        cm_obj = {
+            "apiVersion": "v1",
+            "kind": "ConfigMap",
+            "metadata": {
+                "name": STATE_CM,
+                "namespace": NS,
+                "labels": {"app": "clusterops-health-watch"},
+            },
+            "data": {"state.json": json.dumps(state, indent=2, sort_keys=True)},
+        }
+        proc = subprocess.run(
+            ["kubectl", "-n", NS, "apply", "-f", "-"],
+            input=json.dumps(cm_obj),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if proc.returncode != 0:
+            print(f"[WARN] failed saving state ConfigMap: {proc.stderr.strip()}", file=sys.stderr)
+
+
+    def post_alerts(alerts, now):
+        if not alerts:
+            return
+        starts_at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        ends_at = (now + timedelta(minutes=45)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        payload = []
+        for a in alerts:
+            labels = {
+                "alertname": a["name"],
+                "severity": a.get("severity", "warning"),
+                "namespace": NS,
+                "source": "clusterops-health-watch",
+            }
+            labels.update(a.get("labels", {}))
+            payload.append(
+                {
+                    "labels": labels,
+                    "annotations": {
+                        "summary": a["summary"],
+                        "description": a["description"],
+                    },
+                    "startsAt": starts_at,
+                    "endsAt": ends_at,
+                    "generatorURL": "https://slurm-pilot.cluster.local/clusterops-health-watch",
+                }
+            )
+        req = urllib.request.Request(
+            ALERTMANAGER_URL,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                print(f"[INFO] Alertmanager POST {len(payload)} alert(s) -> HTTP {resp.status}")
+        except Exception as exc:
+            print(f"[WARN] Alertmanager POST failed: {exc}", file=sys.stderr)
+
+
+    def main():
+        now = datetime.now(timezone.utc)
+        alerts = []
+        metrics = {}
+        state = load_state()
+
+        # 1. Inspect pods in slurm-pilot
+        pods_res = run(["kubectl", "-n", NS, "get", "pods", "-l", "app.kubernetes.io/name=slurmd", "-o", "json"])
+        if pods_res.returncode != 0:
+            print(f"[ERROR] Failed to list slurmd pods: {pods_res.stderr.strip()}", file=sys.stderr)
+            return 1
+        worker_pods = json.loads(pods_res.stdout).get("items", [])
+
+        running_workers_by_host = {}
+        for pod in worker_pods:
+            pname = pod["metadata"]["name"]
+            host = pod.get("spec", {}).get("nodeName", "")
+            phase = pod.get("status", {}).get("phase", "")
+            ann = pod["metadata"].get("annotations", {}) or {}
+            if ann.get("nodeset.slinky.slurm.net/pod-cordon") == "true":
+                alerts.append(
+                    {
+                        "name": "ClusterOpsWorkerPodCordoned",
+                        "severity": "warning",
+                        "labels": {"pod": pname, "host": host},
+                        "summary": f"Slurm worker pod {pname} has pod-cordon=true",
+                        "description": f"Pod {pname} on {host} carries nodeset.slinky.slurm.net/pod-cordon=true",
+                    }
+                )
+            if phase == "Running" and host:
+                running_workers_by_host[host] = pname
+
+        # 2. Inspect Slurm nodes
+        nodes_res = kexec(CTRL_POD, CTRL_CONTAINER, ["scontrol", "show", "node", "-o"])
+        if nodes_res.returncode != 0:
+            print(f"[ERROR] scontrol show node failed: {nodes_res.stderr.strip()}", file=sys.stderr)
+            return 1
+
+        nodes_info = {}
+        boot_times = {}
+        new_drain_first_seen = {}
+        idle_nodes = set()
+        for line in nodes_res.stdout.splitlines():
+            if not line.strip():
+                continue
+            kv = parse_slurm_kv(line)
+            nname = kv.get("NodeName")
+            if not nname:
+                continue
+            nodes_info[nname] = kv
+            nstate = kv.get("State", "")
+            if "IDLE" in nstate and "DRAIN" not in nstate and "DOWN" not in nstate:
+                idle_nodes.add(nname)
+
+            # §4.4 BootTime tracking (ignore <=60s Linux integer btime rounding jitter)
+            bt = kv.get("BootTime", "")
+            if bt and bt not in ("None", "Unknown"):
+                boot_times[nname] = bt
+                prev_bt = state["boot_times"].get(nname)
+                if prev_bt and prev_bt != bt:
+                    try:
+                        delta_s = abs((datetime.fromisoformat(bt) - datetime.fromisoformat(prev_bt)).total_seconds())
+                    except Exception:
+                        delta_s = 9999.0
+                    if delta_s > 60.0:
+                        alerts.append(
+                            {
+                                "name": "ClusterOpsNodeRebooted",
+                                "severity": "warning",
+                                "labels": {"node": nname},
+                                "summary": f"Unexpected Slurm node BootTime change on {nname}",
+                                "description": f"BootTime on {nname} changed from {prev_bt} to {bt} (delta={delta_s:.0f}s)",
+                            }
+                        )
+
+            # §4.2 Stale or unowned drain
+            if "DRAIN" in nstate:
+                reason = kv.get("Reason", "")
+                first_seen = state["drain_first_seen"].get(nname, now.isoformat())
+                new_drain_first_seen[nname] = first_seen
+                approved_reason = KNOWN_APPROVED_DRAINS.get(nname)
+                if approved_reason and approved_reason in reason:
+                    continue
+                try:
+                    age_h = (now - datetime.fromisoformat(first_seen)).total_seconds() / 3600.0
+                except Exception:
+                    age_h = 0.0
+                has_owner_marker = bool(re.search(r"20\d{6}|hardware|clusterops|demetrios", reason, re.I))
+                if not has_owner_marker or age_h > 6.0:
+                    alerts.append(
+                        {
+                            "name": "ClusterOpsStaleOrUnownedDrain",
+                            "severity": "warning",
+                            "labels": {"node": nname},
+                            "summary": f"Node {nname} is in {nstate}",
+                            "description": f"Node {nname} state={nstate}, age_h={age_h:.1f}, reason={reason!r}",
+                        }
+                    )
+
+            # §4.6 Free memory pressure check on active nodes
+            if "DRAIN" not in nstate and "DOWN" not in nstate:
+                try:
+                    real_mem = int(kv.get("RealMemory", "0"))
+                    alloc_mem = int(kv.get("AllocMem", "0"))
+                    free_mem = int(kv.get("FreeMem", "0")) if kv.get("FreeMem", "").isdigit() else None
+                    if free_mem is not None and real_mem > 0 and free_mem < 0.05 * real_mem:
+                        alerts.append(
+                            {
+                                "name": "ClusterOpsNodeLowMemory",
+                                "severity": "warning",
+                                "labels": {"node": nname},
+                                "summary": f"Node {nname} FreeMem < 5% of RealMemory",
+                                "description": f"{nname}: FreeMem={free_mem}M, AllocMem={alloc_mem}M, RealMemory={real_mem}M",
+                            }
+                        )
+                except ValueError:
+                    pass
+
+        state["boot_times"] = boot_times
+        state["drain_first_seen"] = new_drain_first_seen
+
+        # 3. Inspect Slurm partitions + QOS (§6 config drift)
+        part_res = kexec(CTRL_POD, CTRL_CONTAINER, ["scontrol", "show", "partition", "-o"])
+        partitions = {}
+        if part_res.returncode == 0:
+            for line in part_res.stdout.splitlines():
+                if not line.strip():
+                    continue
+                kv = parse_slurm_kv(line)
+                pname = kv.get("PartitionName")
+                if pname:
+                    partitions[pname] = kv
+        gpu_part = partitions.get("gpu-orangefs", {})
+        if gpu_part.get("OverSubscribe") != "NO" or gpu_part.get("DefMemPerCPU") != "4096":
+            alerts.append(
+                {
+                    "name": "ClusterOpsSlurmConfigDrift",
+                    "severity": "critical",
+                    "labels": {"object": "partition/gpu-orangefs"},
+                    "summary": "gpu-orangefs partition settings drifted from OverSubscribe=NO DefMemPerCPU=4096",
+                    "description": f"Observed OverSubscribe={gpu_part.get('OverSubscribe')} DefMemPerCPU={gpu_part.get('DefMemPerCPU')}",
+                }
+            )
+        cpu_hpc = partitions.get("cpu-hpc", {})
+        if cpu_hpc.get("OverSubscribe") != "NO" or cpu_hpc.get("DefMemPerCPU") != "2048":
+            alerts.append(
+                {
+                    "name": "ClusterOpsSlurmConfigDrift",
+                    "severity": "warning",
+                    "labels": {"object": "partition/cpu-hpc"},
+                    "summary": "cpu-hpc partition settings drifted from OverSubscribe=NO DefMemPerCPU=2048",
+                    "description": f"Observed OverSubscribe={cpu_hpc.get('OverSubscribe')} DefMemPerCPU={cpu_hpc.get('DefMemPerCPU')}",
+                }
+            )
+        cfg_res = kexec(CTRL_POD, CTRL_CONTAINER, ["scontrol", "show", "config"])
+        if cfg_res.returncode == 0 and not re.search(r"^MpiDefault\s*=\s*pmix$", cfg_res.stdout, re.M):
+            alerts.append(
+                {
+                    "name": "ClusterOpsSlurmConfigDrift",
+                    "severity": "warning",
+                    "labels": {"object": "config/MpiDefault"},
+                    "summary": "Slurm MpiDefault drifted from pmix",
+                    "description": "Expected MpiDefault = pmix in scontrol show config",
+                }
+            )
+
+        qos_res = kexec(CTRL_POD, CTRL_CONTAINER, ["sacctmgr", "show", "qos", "-Pn", "format=Name,Priority"])
+        if qos_res.returncode == 0:
+            live_qos = {}
+            for row in qos_res.stdout.splitlines():
+                parts = row.split("|")
+                if len(parts) >= 2:
+                    live_qos[parts[0]] = parts[1]
+            for qname, exp_prio in EXPECTED_QOS_PRIORITY.items():
+                if live_qos.get(qname) != exp_prio:
+                    alerts.append(
+                        {
+                            "name": "ClusterOpsSlurmConfigDrift",
+                            "severity": "warning",
+                            "labels": {"object": f"qos/{qname}"},
+                            "summary": f"Slurm QOS {qname} priority drifted",
+                            "description": f"Expected priority={exp_prio}, observed={live_qos.get(qname)}",
+                        }
+                    )
+
+        # 4. Inspect Slurm jobs (§3.1, §3.3, §3.4)
+        jobs_res = kexec(CTRL_POD, CTRL_CONTAINER, ["scontrol", "show", "job", "-o"])
+        if jobs_res.returncode == 0:
+            running_cnt = 0
+            pending_cnt = 0
+            for line in jobs_res.stdout.splitlines():
+                if not line.strip():
+                    continue
+                kv = parse_slurm_kv(line)
+                jid = kv.get("JobId", "?")
+                jstate = kv.get("JobState", "")
+                if jstate == "RUNNING":
+                    running_cnt += 1
+                    req = kv.get("ReqTRES", "")
+                    alloc = kv.get("AllocTRES", "")
+                    if "gres/gpu" in alloc and "gres/gpu" not in req:
+                        alerts.append(
+                            {
+                                "name": "ClusterOpsGpuMisallocation",
+                                "severity": "warning",
+                                "labels": {"job_id": jid, "user": kv.get("UserId", "?")},
+                                "summary": f"Job {jid} holds gres/gpu without requesting GPU",
+                                "description": f"Job {jid} ({kv.get('JobName')}) ReqTRES={req} AllocTRES={alloc}",
+                            }
+                        )
+                elif jstate == "PENDING":
+                    pending_cnt += 1
+                    reason = kv.get("Reason", "")
+                    elig = kv.get("EligibleTime", "")
+                    part_name = kv.get("Partition", "")
+                    if reason in ("Resources", "Priority") and elig and elig not in ("Unknown", "None"):
+                        try:
+                            elig_dt = datetime.strptime(elig, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+                            wait_h = (now - elig_dt).total_seconds() / 3600.0
+                            part_nodes = set(partitions.get(part_name, {}).get("Nodes", "").split(","))
+                            if wait_h > 4.0 and bool(part_nodes & idle_nodes):
+                                alerts.append(
+                                    {
+                                        "name": "ClusterOpsStuckPendingJob",
+                                        "severity": "warning",
+                                        "labels": {"job_id": jid, "partition": part_name},
+                                        "summary": f"Job {jid} pending {wait_h:.1f}h while partition has idle nodes",
+                                        "description": f"Job {jid} Reason={reason} Partition={part_name} idle={sorted(part_nodes & idle_nodes)}",
+                                    }
+                                )
+                        except ValueError:
+                            pass
+                if jstate in ("PENDING", "RUNNING"):
+                    throttle = kv.get("ArrayTaskThrottle")
+                    if throttle and throttle.isdigit() and int(throttle) > 16:
+                        alerts.append(
+                            {
+                                "name": "ClusterOpsArrayThrottleExceeded",
+                                "severity": "warning",
+                                "labels": {"job_id": jid},
+                                "summary": f"Array job {jid} has ArrayTaskThrottle={throttle} (>16)",
+                                "description": f"Job {jid} ({kv.get('JobName')}) ArrayTaskId={kv.get('ArrayTaskId')} throttle={throttle}",
+                            }
+                        )
+            metrics["running_jobs"] = running_cnt
+            metrics["pending_jobs"] = pending_cnt
+
+        # 5. Thread-group zombie check (§4.1) on active GPU worker pods
+        zombie_hits = []
+        z_script = (
+            "import glob\n"
+            "for p in glob.glob('/proc/[0-9]*/status'):\n"
+            "  try:\n"
+            "    txt = open(p).read()\n"
+            "    st = [l for l in txt.splitlines() if l.startswith('State:')]\n"
+            "    th = [l for l in txt.splitlines() if l.startswith('Threads:')]\n"
+            "    nm = [l for l in txt.splitlines() if l.startswith('Name:')]\n"
+            "    if st and th and 'Z' in st[0].split()[1] and int(th[0].split()[1]) > 1:\n"
+            "      print(p.split('/')[2], nm[0].split()[1], th[0].split()[1])\n"
+            "  except Exception: pass\n"
+        )
+        for host, pod in running_workers_by_host.items():
+            if not any(tag in pod for tag in ("gpuorangefs", "gpu5860", "spark", "dl380")):
+                continue
+            zres = kexec(pod, "slurmd", ["python3", "-c", z_script], timeout=20)
+            if zres.returncode == 0 and zres.stdout.strip():
+                zombie_hits.append(f"{host}:{pod}:{zres.stdout.strip()}")
+                alerts.append(
+                    {
+                        "name": "ClusterOpsThreadGroupZombie",
+                        "severity": "warning",
+                        "labels": {"pod": pod, "host": host},
+                        "summary": f"Thread-group zombie detected in {pod}",
+                        "description": f"Dead leader with live threads on {host}: {zres.stdout.strip()}",
+                    }
+                )
+        metrics["zombie_hits"] = zombie_hits
+
+        # 6. Guarded cuInit(0) probe on IDLE Spark workers (§4.5)
+        spark_cuinit = {}
+        for snode, host in SPARK_NODE_TO_HOST.items():
+            sstate = nodes_info.get(snode, {}).get("State", "")
+            pod = running_workers_by_host.get(host)
+            if not pod:
+                spark_cuinit[host] = "no_running_pod"
+                continue
+            if "IDLE" in sstate and "DRAIN" not in sstate:
+                cres = kexec(
+                    pod,
+                    "slurmd",
+                    ["timeout", "10", "python3", "-c", "import ctypes; print(ctypes.CDLL('libcuda.so.1').cuInit(0))"],
+                    timeout=15,
+                )
+                val = cres.stdout.strip() if cres.returncode == 0 else f"rc={cres.returncode}:{cres.stderr.strip()}"
+                spark_cuinit[host] = val
+                if val != "0":
+                    alerts.append(
+                        {
+                            "name": "ClusterOpsSparkCuInit999",
+                            "severity": "critical",
+                            "labels": {"host": host, "pod": pod},
+                            "summary": f"Spark {host} failed cuInit(0): {val}",
+                            "description": f"Idle Spark pod {pod} returned cuInit={val} (expected 0)",
+                        }
+                    )
+            else:
+                spark_cuinit[host] = f"skipped_state:{sstate}"
+        metrics["spark_cuinit"] = spark_cuinit
+
+        # 7. Storage < 15% free check (§4.7)
+        storage_metrics = {}
+        login_res = run(
+            [
+                "kubectl", "-n", NS, "get", "pod",
+                "-l", "app.kubernetes.io/name=login",
+                "--field-selector=status.phase=Running",
+                "-o", "jsonpath={.items[0].metadata.name}",
+            ]
+        )
+        login_pod = login_res.stdout.strip() if login_res.returncode == 0 else ""
+        df_targets = []
+        if login_pod:
+            df_targets.append((login_pod, "login", "/orangefs/training", "/orangefs/training"))
+        for host, wpod in sorted(running_workers_by_host.items()):
+            df_targets.append((wpod, "slurmd", "/scratch", f"/scratch@{host}"))
+        for pod, cont, path, metric_key in df_targets:
+            dres = kexec(pod, cont, ["sh", "-c", f"test -d {path} && df -P {path} || true"], timeout=15)
+            if dres.returncode == 0:
+                lines = [l for l in dres.stdout.splitlines() if l.strip()]
+                if len(lines) >= 2:
+                    cols = lines[1].split()
+                    if len(cols) >= 5 and cols[4].endswith("%"):
+                        used_pct = int(cols[4].rstrip("%"))
+                        free_pct = 100 - used_pct
+                        storage_metrics[metric_key] = {"used_pct": used_pct, "free_pct": free_pct, "avail_1k": cols[3]}
+                        if free_pct < 15:
+                            alerts.append(
+                                {
+                                    "name": "ClusterOpsStorageLowFree",
+                                    "severity": "warning",
+                                    "labels": {"path": metric_key, "pod": pod},
+                                    "summary": f"Storage {metric_key} has only {free_pct}% free ({used_pct}% used)",
+                                    "description": f"{metric_key} on {pod}: {cols[4]} used, avail_1k={cols[3]}",
+                                }
+                            )
+        metrics["storage"] = storage_metrics
+
+        # 8. Declarative login-reaper supervision (replaces imperative CronJob/reaper-keeper)
+        reaper_pids = ""
+        if login_pod:
+            reaper_script = open("/scripts/reaper.sh", encoding="utf-8").read()
+            subprocess.run(
+                ["kubectl", "-n", NS, "exec", "-i", login_pod, "-c", "login", "--", "sh", "-c",
+                 "mkdir -p /root/.reaper && cat > /root/.reaper/reaper.sh && chmod +x /root/.reaper/reaper.sh"],
+                input=reaper_script, text=True, timeout=20,
+            )
+            chk = kexec(login_pod, "login", ["sh", "-c",
+                "if ! pgrep -f 'reaper[.]sh' >/dev/null 2>&1; then setsid nohup sh /root/.reaper/reaper.sh >/root/.reaper/daemon.out 2>&1 </dev/null & sleep 1; fi; pgrep -f 'reaper[.]sh' | tr '\\n' ' '"
+            ], timeout=20)
+            reaper_pids = chk.stdout.strip()
+            if not reaper_pids:
+                alerts.append(
+                    {
+                        "name": "ClusterOpsLoginReaperDown",
+                        "severity": "warning",
+                        "labels": {"pod": login_pod},
+                        "summary": f"Login reaper failed to start on {login_pod}",
+                        "description": f"pgrep reaper.sh returned empty on {login_pod}: {chk.stderr.strip()}",
+                    }
+                )
+        metrics["login_reaper_pids"] = reaper_pids
+
+        # 9. Enforce MEMLOCK=unlimited across all active slurmd daemons for RDMA/PMIx
+        memlock_status = {}
+        for host, wpod in sorted(running_workers_by_host.items()):
+            mres = kexec(wpod, "slurmd", ["sh", "-c",
+                "spid=$(pgrep -n slurmd 2>/dev/null || echo 1); "
+                "cur=$(awk '/Max locked memory/{print $4}' /proc/$spid/limits 2>/dev/null || echo unknown); "
+                "if [ \"$cur\" != \"unlimited\" ]; then "
+                "  for p in 1 $(pgrep slurmd 2>/dev/null || true); do prlimit --pid \"$p\" --memlock=unlimited:unlimited 2>/dev/null || true; done; "
+                "  cur=$(awk '/Max locked memory/{print $4}' /proc/$spid/limits 2>/dev/null || echo unknown); "
+                "fi; echo \"$cur\""
+            ], timeout=15)
+            memlock_status[host] = mres.stdout.strip() if mres.returncode == 0 else "err"
+        metrics["memlock"] = memlock_status
+
+        # 10. Ensure pireus-nss accounts & /usr/local/bin/darwin-task-prolog.sh exist on all running pods
+        nss_res = run(["kubectl", "-n", NS, "get", "cm", "slurm-pilot-controller-nss", "-o", "json"])
+        nss_synced = 0
+        if nss_res.returncode == 0:
+            nss_data = json.loads(nss_res.stdout).get("data", {})
+            nss_p = [l for l in nss_data.get("passwd", "").splitlines() if l.strip()]
+            nss_g = [l for l in nss_data.get("group", "").splitlines() if l.strip()]
+            tp_src = open("/scripts/darwin-task-prolog.sh", encoding="utf-8").read()
+            sync_code = (
+                "nss_p=%r; nss_g=%r\n"
+                "def merge(p, ent):\n"
+                "  cur=open(p).read().splitlines(); names={l.split(':')[0] for l in cur if ':' in l}; ch=0\n"
+                "  for e in ent:\n"
+                "    u=e.split(':')[0]\n"
+                "    if u not in names: cur.append(e); names.add(u); ch+=1\n"
+                "  if ch: open(p,'w').write('\\n'.join(cur)+'\\n')\n"
+                "merge('/etc/passwd', nss_p); merge('/etc/group', nss_g)\n"
+            ) % (nss_p, nss_g)
+            targets = [(host, wpod, "slurmd") for host, wpod in running_workers_by_host.items()]
+            if login_pod:
+                targets.append(("login", login_pod, "login"))
+            for _, tpod, tcont in targets:
+                kexec(tpod, tcont, ["python3", "-c", sync_code], timeout=15)
+                if tcont == "slurmd":
+                    subprocess.run(
+                        ["kubectl", "-n", NS, "exec", "-i", tpod, "-c", tcont, "--", "sh", "-c",
+                         "cat > /usr/local/bin/darwin-task-prolog.sh && chmod 0755 /usr/local/bin/darwin-task-prolog.sh && "
+                         "if getent passwd sounio >/dev/null 2>&1; then "
+                         "  shome=$(getent passwd sounio | cut -d: -f6); suid=$(getent passwd sounio | cut -d: -f3); sgid=$(getent passwd sounio | cut -d: -f4); "
+                         "  mkdir -p \"$shome\" && chown \"$suid:$sgid\" \"$shome\" 2>/dev/null || true; "
+                         "fi"],
+                        input=tp_src, text=True, timeout=15,
+                    )
+                nss_synced += 1
+        metrics["nss_and_taskprolog_synced"] = nss_synced
+
+        # 11. Auto-verify & heal Spark /orangefs/training CephFS mount and ARM64 HPC/RDMA toolchain
+        import base64
+        ceph_secret_b64 = ""
+        spark_runtime = {}
+        for host, wpod in sorted(running_workers_by_host.items()):
+            if not host.startswith("spark-"):
+                continue
+            chk_mount = kexec(wpod, "slurmd", [
+                "sh", "-c",
+                "grep -qE ' /orangefs/training (ceph|fuse\\.ceph-fuse) ' /proc/mounts && "
+                "timeout 5 stat -t /orangefs/training >/dev/null 2>&1 && echo MOUNTED || echo UNMOUNTED"
+            ], timeout=15)
+            mstate = chk_mount.stdout.strip() if chk_mount.returncode == 0 else "UNMOUNTED"
+            if mstate != "MOUNTED":
+                has_sec = kexec(wpod, "slurmd", ["test", "-s", "/etc/ceph/slurm-training.secret"], timeout=10)
+                if has_sec.returncode != 0:
+                    if not ceph_secret_b64:
+                        sres = run(["kubectl", "-n", NS, "get", "secret", "slurm-training-cephfs-secret", "-o", "jsonpath={.data.key}"])
+                        if sres.returncode == 0:
+                            ceph_secret_b64 = sres.stdout.strip()
+                    if ceph_secret_b64:
+                        raw_key = base64.b64decode(ceph_secret_b64).decode("utf-8").strip()
+                        subprocess.run(
+                            ["kubectl", "-n", NS, "exec", "-i", wpod, "-c", "slurmd", "--", "sh", "-c",
+                             "mkdir -p /etc/ceph && umask 077 && cat > /etc/ceph/slurm-training.secret && chmod 0600 /etc/ceph/slurm-training.secret"],
+                            input=raw_key + "\n", text=True, timeout=15,
+                        )
+                heal_mount = kexec(wpod, "slurmd", [
+                    "sh", "-c",
+                    "mkdir -p /orangefs/training && CK=$(tr -d '\\r\\n' < /etc/ceph/slurm-training.secret) && "
+                    "(mount -t ceph 10.100.100.2:6789,10.100.100.4:6789,10.100.100.3:6789:/volumes/slurm/training/50385ce0-74ed-41d9-9563-36b88318683b /orangefs/training "
+                    "-o \"rw,noatime,name=slurm-training,secret=${CK},acl\" 2>/dev/null || "
+                    "ceph-fuse -o allow_other -m 10.100.100.2:6789,10.100.100.4:6789,10.100.100.3:6789 -r /volumes/slurm/training/50385ce0-74ed-41d9-9563-36b88318683b "
+                    "--id=slurm-training --keyfile=/etc/ceph/slurm-training.secret /orangefs/training) && "
+                    "grep -E ' /orangefs/training (ceph|fuse\\.ceph-fuse) ' /proc/mounts | awk '{print $3}' | head -n1"
+                ], timeout=30)
+                mtype = heal_mount.stdout.strip() if heal_mount.returncode == 0 else "failed"
+            else:
+                type_res = kexec(wpod, "slurmd", ["sh", "-c", "awk '$2==\"/orangefs/training\"{print $3; exit}' /proc/mounts"], timeout=10)
+                mtype = type_res.stdout.strip() if type_res.returncode == 0 else "mounted"
+
+            if not mtype or mtype == "failed":
+                alerts.append({
+                    "name": "ClusterOpsSparkCephFSDown",
+                    "severity": "critical",
+                    "labels": {"host": host, "pod": wpod},
+                    "summary": f"Spark /orangefs/training CephFS mount failed on {host}",
+                    "description": f"Pod {wpod} does not have active ceph/ceph-fuse mount on /orangefs/training",
+                })
+
+            tc_res = kexec(wpod, "slurmd", [
+                "sh", "-c",
+                "for b in gcc g++ make numactl ib_write_bw; do command -v $b >/dev/null 2>&1 || exit 1; done; echo OK"
+            ], timeout=15)
+            tc_state = tc_res.stdout.strip() if tc_res.returncode == 0 else "MISSING"
+            if tc_state != "OK":
+                kexec(wpod, "slurmd", [
+                    "sh", "-c",
+                    "export DEBIAN_FRONTEND=noninteractive; "
+                    "if [ -f /etc/apt/sources.list.d/ubuntu.sources ] && ! grep -q universe /etc/apt/sources.list.d/ubuntu.sources; then "
+                    "  sed -i 's/^Components: main.*/Components: main universe restricted multiverse/' /etc/apt/sources.list.d/ubuntu.sources || true; "
+                    "fi; apt-get update -qq && "
+                    "apt-get install -y --no-install-recommends gcc g++ libc6-dev make numactl rdma-core ibverbs-utils perftest libibverbs-dev && "
+                    "(apt-get install -y --no-install-recommends ceph-fuse || true)"
+                ], timeout=120)
+                tc_rechk = kexec(wpod, "slurmd", [
+                    "sh", "-c",
+                    "for b in gcc g++ make numactl ib_write_bw; do command -v $b >/dev/null 2>&1 || exit 1; done; echo OK"
+                ], timeout=15)
+                tc_state = tc_rechk.stdout.strip() if tc_rechk.returncode == 0 else "MISSING"
+                if tc_state != "OK":
+                    alerts.append({
+                        "name": "ClusterOpsSparkToolchainMissing",
+                        "severity": "warning",
+                        "labels": {"host": host, "pod": wpod},
+                        "summary": f"Spark HPC/RDMA toolchain missing on {host}",
+                        "description": f"gcc/g++/make/numactl/ib_write_bw missing in {wpod}",
+                    })
+            spark_runtime[host] = {"cephfs": mtype or "failed", "toolchain": tc_state}
+        metrics["spark_runtime"] = spark_runtime
+
+        state["last_run"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        state["last_status"] = "ALERT" if alerts else "OK"
+        state["last_metrics"] = metrics
+        state["last_alerts"] = alerts
+
+        post_alerts(alerts, now)
+        save_state(state)
+
+        print(json.dumps({"timestamp": state["last_run"], "status": state["last_status"], "alert_count": len(alerts), "metrics": metrics, "alerts": alerts}, indent=2))
+        return 0
+
+
+    if __name__ == "__main__":
+        sys.exit(main())
+  reaper.sh: |
+    #!/bin/sh
+    # r770 slurm-login reaper (singleton via flock)
+    # Terminates runaway CPU-looping souc* or /tmp binaries after 30m sustained CPU > 85% or > 16 GiB RSS.
+    LOCK=/root/.reaper/lock
+    exec 9>"$LOCK"; flock -n 9 || exit 0
+    MIN_AGE_S=1800
+    CPU_FRAC=85
+    SAMPLE_S=20
+    INTERVAL=40
+    RSS_MAX_KB=16777216
+    LOG=/root/.reaper/reaper.log
+    HZ=$(getconf CLK_TCK)
+    ts() { date "+%Y-%m-%dT%H:%M:%S"; }
+    cputicks() { s=$(cat /proc/$1/stat 2>/dev/null) || return 1; r=${s#*") "}; set -- $r; echo $(( ${12} + ${13} )); }
+    starttk()  { s=$(cat /proc/$1/stat 2>/dev/null) || return 1; r=${s#*") "}; set -- $r; echo ${20}; }
+    is_target() {
+      comm=$(sed -n "s/^Name:\t//p" /proc/$1/status 2>/dev/null)
+      case "$comm" in souc*) echo souc; return;; esac
+      exe=$(readlink /proc/$1/exe 2>/dev/null)
+      case "$exe" in /tmp/*.elf|/tmp/*run.out|/tmp/*check.out) echo testbin; return;; esac
+      echo ""
+    }
+    echo "$(ts) reaper start pid=$$ min_age=${MIN_AGE_S}s cpu>${CPU_FRAC}%/${SAMPLE_S}s rss_max=${RSS_MAX_KB}KB" >> "$LOG"
+    while true; do
+      up=$(awk "{print int(\$1)}" /proc/uptime)
+      snap=""
+      for d in /proc/[0-9]*; do
+        pid=${d#/proc/}; [ -r "$d/stat" ] || continue
+        kind=$(is_target "$pid"); [ -z "$kind" ] && continue
+        st=$(starttk "$pid") || continue
+        age=$(( up - st / HZ ))
+        [ "$age" -lt "$MIN_AGE_S" ] && continue
+        if [ "$kind" = souc ]; then
+          rss=$(sed -n "s/^VmRSS:[[:space:]]*\([0-9]*\).*/\1/p" "$d/status" 2>/dev/null)
+          if [ -n "$rss" ] && [ "$rss" -gt "$RSS_MAX_KB" ]; then
+            kill -KILL "$pid" 2>/dev/null; echo "$(ts) KILL souc-RAM pid=$pid rss=${rss}KB age=${age}s" >> "$LOG"; continue
+          fi
+        fi
+        c0=$(cputicks "$pid") || continue
+        snap="$snap $pid:$kind:$age:$c0"
+      done
+      [ -z "$snap" ] && { sleep "$INTERVAL"; continue; }
+      sleep "$SAMPLE_S"
+      for e in $snap; do
+        pid=${e%%:*}; rest=${e#*:}; kind=${rest%%:*}; rest=${rest#*:}; age=${rest%%:*}; c0=${rest##*:}
+        c1=$(cputicks "$pid") || continue
+        used=$(( (c1 - c0) * 100 / (SAMPLE_S * HZ) ))
+        if [ "$used" -ge "$CPU_FRAC" ]; then
+          cmd=$(tr "\0" " " < /proc/$pid/cmdline 2>/dev/null | cut -c1-100)
+          kill -KILL "$pid" 2>/dev/null
+          echo "$(ts) KILL cpu-loop pid=$pid kind=$kind cpu=${used}% age=${age}s cmd=$cmd" >> "$LOG"
+        fi
+      done
+      sleep "$INTERVAL"
+    done
+  darwin-task-prolog.sh: |
+    #!/bin/bash
+    if [ -z "${OMP_NUM_THREADS:-}" ]; then
+      echo "export OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}"
+    fi
+    if [ -z "${OPENBLAS_NUM_THREADS:-}" ]; then
+      echo "export OPENBLAS_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}"
+    fi
+    if [ -z "${MKL_NUM_THREADS:-}" ]; then
+      echo "export MKL_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}"
+    fi
+    if [ -d /opt/xilinx/xrt/bin ] && [[ ":${PATH:-}:" != *":/opt/xilinx/xrt/bin:"* ]]; then
+      echo "export PATH=/opt/xilinx/xrt/bin:${PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}"
+    fi
+    echo "export UCX_WARN_UNUSED_ENV_VARS=n"
+    echo "export NCCL_IB_DISABLE=0"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: clusterops-health-watch
+  namespace: slurm-pilot
+  labels:
+    app: clusterops-health-watch
+spec:
+  schedule: "*/30 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 300
+      backoffLimit: 1
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: clusterops-health-watch
+        spec:
+          serviceAccountName: slurm-sweep-watch
+          restartPolicy: OnFailure
+          nodeSelector:
+            kubernetes.io/hostname: r770-proxmox
+          tolerations:
+            - effect: NoSchedule
+              key: sounio.dev/pool
+              operator: Exists
+            - effect: NoSchedule
+              key: sounio.dev/compute
+              operator: Exists
+          containers:
+            - name: watch
+              image: 192.168.3.207:5003/sounio-lab-beagle-workspace-ssh-20260425-zellij1:stable
+              imagePullPolicy: IfNotPresent
+              command:
+                - python3
+                - /scripts/health_watch.py
+              env:
+                - name: WATCH_NAMESPACE
+                  value: slurm-pilot
+                - name: STATE_CM
+                  value: clusterops-health-watch-state
+                - name: ALERTMANAGER_URL
+                  value: http://darwin-observability-alertmanager.darwin-platform.svc:9093/api/v2/alerts
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                  ephemeral-storage: 64Mi
+                limits:
+                  cpu: 300m
+                  memory: 256Mi
+                  ephemeral-storage: 256Mi
+              volumeMounts:
+                - name: script
+                  mountPath: /scripts
+                  readOnly: true
+          volumes:
+            - name: script
+              configMap:
+                name: clusterops-health-watch-script
+                defaultMode: 0555
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: clusterops-health-watch-cephfs-secret
+  namespace: slurm-pilot
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["slurm-training-cephfs-secret"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: clusterops-health-watch-cephfs-secret
+  namespace: slurm-pilot
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: clusterops-health-watch-cephfs-secret
+subjects:
+  - kind: ServiceAccount
+    name: slurm-sweep-watch
+    namespace: slurm-pilot

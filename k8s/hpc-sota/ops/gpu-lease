@@ -83,6 +83,8 @@ node_gpu_model() {
     r770-proxmox) printf '%s\n' "NVIDIA L4" ;;
     r740-proxmox) printf '%s\n' "NVIDIA RTX A5000 + Quadro RTX 8000" ;;
     5860-proxmox) printf '%s\n' "NVIDIA RTX 4000 Ada" ;;
+    spark-8e54|spark-3c59) printf '%s\n' "NVIDIA Grace Blackwell GB10" ;;
+    dl380-proxmox) printf '%s\n' "AMD Radeon + Xilinx Alveo U250" ;;
     *) printf '%s\n' "unknown" ;;
   esac
 }
@@ -90,6 +92,9 @@ node_gpu_model() {
 slurm_node_for() {
   case "$1" in
     r740-proxmox) printf '%s\n' "gpuorangefs-multi-r740-proxmox" ;;
+    spark-8e54) printf '%s\n' "gpuorangefs-multi-spark-8e54" ;;
+    spark-3c59) printf '%s\n' "gpuorangefs-multi-spark-3c59" ;;
+    dl380-proxmox) printf '%s\n' "dl380-dl380-proxmox" ;;
     *) printf 'gpuorangefs-%s\n' "$1" ;;
   esac
 }
@@ -97,9 +102,12 @@ slurm_node_for() {
 host_for_node() {
   local node="$1"
   case "${node}" in
-    r770-proxmox) printf '%s\n' "10.100.100.1" ;;
-    5860-proxmox) printf '%s\n' "10.100.100.3" ;;
-    r740-proxmox) printf '%s\n' "10.100.100.4" ;;
+    r770-proxmox) printf '%s\n' "root@10.100.100.1" ;;
+    5860-proxmox) printf '%s\n' "root@10.100.100.3" ;;
+    r740-proxmox) printf '%s\n' "root@10.100.100.4" ;;
+    dl380-proxmox) printf '%s\n' "root@10.100.100.5" ;;
+    spark-8e54) printf '%s\n' "demetrios@10.100.100.54" ;;
+    spark-3c59) printf '%s\n' "demetrios@10.100.100.59" ;;
     *) printf '%s\n' "" ;;
   esac
 }
@@ -213,17 +221,22 @@ collect_json() {
   fi
   : >"${tmpdir}/host-gpu-processes.jsonl"
   if [[ "${HOST_PROCESS_CHECK}" -eq 1 ]] && have ssh; then
-    local node host output rc
-    for node in r770-proxmox 5860-proxmox r740-proxmox; do
-      host="$(host_for_node "${node}")"
-      [[ -n "${host}" ]] || continue
+    local node target remote_cmd output rc
+    for node in r770-proxmox 5860-proxmox r740-proxmox dl380-proxmox spark-8e54 spark-3c59; do
+      target="$(host_for_node "${node}")"
+      [[ -n "${target}" ]] || continue
+      if [[ "${node}" == "dl380-proxmox" ]]; then
+        remote_cmd="xbutil examine 2>/dev/null | grep -E '\[0000:.*\]' || true"
+      else
+        remote_cmd="nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader,nounits 2>/dev/null || true"
+      fi
       if output="$(
         timeout 6 ssh \
           -o BatchMode=yes \
           -o ConnectTimeout=3 \
           -o StrictHostKeyChecking=accept-new \
-          "root@${host}" \
-          "nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader,nounits 2>/dev/null || true" \
+          "${target}" \
+          "${remote_cmd}" \
           2>&1
       )"; then
         rc=0
@@ -241,7 +254,7 @@ processes = []
 errors = []
 if rc != 0:
     errors.append(output.strip() or f"ssh exited {rc}")
-else:
+elif node != "dl380-proxmox":
     for line in output.splitlines():
         line = line.strip()
         if not line:
@@ -290,6 +303,21 @@ known = {
         "gpu_model": "NVIDIA RTX 4000 Ada",
         "slurm_node": "gpuorangefs-5860-proxmox",
         "preferred_serving_deployment": "ssm-probe-serving",
+    },
+    "spark-8e54": {
+        "gpu_model": "NVIDIA Grace Blackwell GB10",
+        "slurm_node": "gpuorangefs-multi-spark-8e54",
+        "preferred_serving_deployment": "",
+    },
+    "spark-3c59": {
+        "gpu_model": "NVIDIA Grace Blackwell GB10",
+        "slurm_node": "gpuorangefs-multi-spark-3c59",
+        "preferred_serving_deployment": "",
+    },
+    "dl380-proxmox": {
+        "gpu_model": "AMD Radeon + Xilinx Alveo U250",
+        "slurm_node": "dl380-dl380-proxmox",
+        "preferred_serving_deployment": "",
     },
 }
 
@@ -348,25 +376,32 @@ for item in deploy_doc.get("items", []):
     }
 
 gpu_pods = {}
+accel_keys = ("nvidia.com/gpu", "amd.com/gpu", "sounio.dev/u250")
 for item in pods_doc.get("items", []):
     node = item.get("spec", {}).get("nodeName")
     if not node:
         continue
     if item.get("status", {}).get("phase") in {"Succeeded", "Failed"}:
         continue
+    meta = item.get("metadata", {})
+    labels_pod = meta.get("labels", {})
+    # Slinky slurmd worker pods bind host accelerators for Slurm scheduling, not competing K8s workloads.
+    if meta.get("namespace") == "slurm-pilot" and labels_pod.get("app.kubernetes.io/name") == "slurmd":
+        continue
     uses_gpu = False
     gpu_amount = []
     for container in item.get("spec", {}).get("containers", []):
         resources = container.get("resources", {})
         for bucket in ("requests", "limits"):
-            val = resources.get(bucket, {}).get("nvidia.com/gpu")
-            if val:
-                uses_gpu = True
-                gpu_amount.append(str(val))
+            for akey in accel_keys:
+                val = resources.get(bucket, {}).get(akey)
+                if val:
+                    uses_gpu = True
+                    gpu_amount.append(f"{akey}={val}")
     if uses_gpu:
         gpu_pods.setdefault(node, []).append({
-            "namespace": item["metadata"]["namespace"],
-            "name": item["metadata"]["name"],
+            "namespace": meta["namespace"],
+            "name": meta["name"],
             "phase": item.get("status", {}).get("phase", ""),
             "gpu": ",".join(gpu_amount),
         })
@@ -386,8 +421,15 @@ for item in nodes_doc.get("items", []):
     host_gpu_state = host_gpu.get(name, {"processes": [], "errors": []})
     host_gpu_processes = host_gpu_state.get("processes", [])
     admitted = (
-        labels.get("sounio.dev/slurm-worker-gpuorangefs") == "true"
+        (slurm_info is not None and not str(slurm_info.get("state", "")).startswith(("down", "drain")))
+        or labels.get("sounio.dev/slurm-worker-gpuorangefs") == "true"
         or labels.get("sounio.dev/slurm-worker-gpuorangefs-multi") == "true"
+    )
+    alloc = item.get("status", {}).get("allocatable", {})
+    phys_accel = (
+        alloc.get("nvidia.com/gpu")
+        or ("2" if alloc.get("amd.com/gpu") and alloc.get("sounio.dev/u250") else alloc.get("amd.com/gpu") or alloc.get("sounio.dev/u250"))
+        or ("2" if name == "r740-proxmox" else "1")
     )
     pods = gpu_pods.get(name, [])
     if pods:
@@ -411,7 +453,7 @@ for item in nodes_doc.get("items", []):
     leases.append({
         "node": name,
         "gpu_model": known[name]["gpu_model"],
-        "physical_gpu_allocatable": item.get("status", {}).get("allocatable", {}).get("nvidia.com/gpu", "0"),
+        "physical_gpu_allocatable": str(phys_accel),
         "slurm_node": slurm_node,
         "slurm_admitted": admitted,
         "slurm_admission_id": annotations.get("sounio.dev/gpuorangefs-admission-id", ""),
@@ -457,7 +499,7 @@ doc = json.load(open(sys.argv[1]))
 print("GPU lease status")
 print(f"generated_at: {doc['generated_at']}")
 print()
-print(f"{'NODE':<14} {'GPU':<22} {'OWNER':<18} {'SLURM':<9} {'SLURM_JOBS':<24} {'K8S_GPU_PODS':<24} {'HOST_GPU':<24} {'SERVING':<20}")
+print(f"{'NODE':<14} {'GPU':<34} {'OWNER':<18} {'SLURM':<9} {'SLURM_JOBS':<24} {'K8S_GPU_PODS':<24} {'HOST_GPU':<24} {'SERVING':<20}")
 for lease in doc["leases"]:
     slurm_jobs = ",".join(f'{j["id"]}:{j["name"]}:{j["state"]}' for j in lease["slurm_jobs"]) or "-"
     pods = ",".join(f'{p["namespace"]}/{p["name"]}' for p in lease["kubernetes_gpu_pods"]) or "-"
@@ -469,7 +511,7 @@ for lease in doc["leases"]:
     if lease["serving_deployment"]:
         serving += f'({lease["serving_deployment"]["replicas"]})'
     slurm = "admitted" if lease["slurm_admitted"] else "quarantine"
-    print(f'{lease["node"]:<14} {lease["gpu_model"]:<22} {lease["observed_owner"]:<18} {slurm:<9} {slurm_jobs:<24} {pods:<24} {host_gpu:<24} {serving:<20}')
+    print(f'{lease["node"]:<14} {lease["gpu_model"]:<34} {lease["observed_owner"]:<18} {slurm:<9} {slurm_jobs:<24} {pods:<24} {host_gpu:<24} {serving:<20}')
 print()
 print("State file:", doc["state_file"])
 PY

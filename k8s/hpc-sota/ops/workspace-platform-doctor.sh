@@ -15,6 +15,16 @@ pick_kubectl() {
     return
   fi
 
+  if [[ -r "${HOME}/.kube/config" ]] && kubectl --kubeconfig "${HOME}/.kube/config" version --request-timeout=5s >/dev/null 2>&1; then
+    KCTL=(kubectl --kubeconfig "${HOME}/.kube/config")
+    return
+  fi
+
+  if kubectl version --request-timeout=5s >/dev/null 2>&1; then
+    KCTL=(kubectl)
+    return
+  fi
+
   if command -v sudo >/dev/null 2>&1 && sudo -n kubectl --kubeconfig "${KUBECONFIG_PATH}" version --request-timeout=5s >/dev/null 2>&1; then
     KCTL=(sudo kubectl --kubeconfig "${KUBECONFIG_PATH}")
     return

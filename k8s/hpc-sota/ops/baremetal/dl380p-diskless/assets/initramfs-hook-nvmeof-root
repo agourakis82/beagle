@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "${1:-}" in
+  prereqs) prereqs; exit 0 ;;
+esac
+
+. /usr/share/initramfs-tools/hook-functions
+
+copy_exec /usr/sbin/nvme /usr/sbin
+copy_exec /usr/sbin/ip /usr/sbin
+copy_exec /usr/sbin/ethtool /usr/sbin
+copy_file config /etc/nvme/hostnqn /etc/nvme/hostnqn

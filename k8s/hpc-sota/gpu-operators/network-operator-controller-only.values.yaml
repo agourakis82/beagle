@@ -7,10 +7,17 @@ sriovNetworkOperator:
 maintenanceOperator:
   enabled: false
 
+# 16/11/2026: saiu do t560-proxmox (cordoned, disco/controlador instável).
+# Demetrios pediu: "Prende os serviços no r770/dl380p e grava na fonte".
 operator:
   nodeSelector:
-    kubernetes.io/hostname: t560-proxmox
+    kubernetes.io/hostname: dl380p-proxmox
   tolerations:
     - key: node-role.kubernetes.io/control-plane
       operator: Exists
       effect: NoSchedule
+
+node-feature-discovery:
+  gc:
+    nodeSelector:
+      kubernetes.io/hostname: dl380p-proxmox

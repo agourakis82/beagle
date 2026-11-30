@@ -1,0 +1,13 @@
+[Unit]
+Description=NVMe-oF root target for dl380p-proxmox
+After=network-online.target mnt-hpc\x2dlocal\x2dnvme.mount nvmeof-target.service
+Wants=network-online.target
+RequiresMountsFor=/mnt/hpc-local-nvme
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/nvmeof-target-dl380p-setup.sh
+
+[Install]
+WantedBy=multi-user.target

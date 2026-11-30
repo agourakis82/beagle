@@ -1,0 +1,27 @@
+# LimitRange do namespace darwin-platform. Não havia fonte versionada; gravado em 2026-11-23
+# a partir do estado ao vivo, depois que o Infra Sounio subiu o máximo para caber o Prometheus
+# (request 4Gi / limit 8Gi). Antes: Container max 2/2Gi, Pod max 4/4Gi.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: darwin-platform-defaults
+  namespace: darwin-platform
+spec:
+  limits:
+  - type: Container
+    default:
+      cpu: "1"
+      memory: 1Gi
+    defaultRequest:
+      cpu: 200m
+      memory: 256Mi
+    max:
+      cpu: "2"
+      memory: 8Gi
+    min:
+      cpu: 100m
+      memory: 128Mi
+  - type: Pod
+    max:
+      cpu: "4"
+      memory: 9Gi
