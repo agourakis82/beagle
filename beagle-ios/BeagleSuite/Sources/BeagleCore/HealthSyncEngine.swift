@@ -127,7 +127,7 @@ public struct PhysioWorkoutSample: Sendable, Codable, Equatable {
 
 /// Lets HKObserverQuery's non-Sendable completion handler cross into a Task without
 /// tripping Swift 6 'sending' diagnostics. HealthKit guarantees a single call.
-private struct SendableObserverCompletion: @unchecked Sendable {
+struct SendableObserverCompletion: @unchecked Sendable {
     private let handler: HKObserverQueryCompletionHandler
     init(_ handler: @escaping HKObserverQueryCompletionHandler) { self.handler = handler }
     func callAsFunction() { handler() }
@@ -146,18 +146,29 @@ public actor HealthSyncEngine {
 
     // MARK: - State
 
-    private let store = HKHealthStore()
-    // Static + nonisolated so the (nonisolated) HKAnchoredObjectQuery result closures can
-    // format dates without crossing actor isolation. ISO8601DateFormatter is thread-safe
-    // for formatting, so concurrent reads are safe.
-    nonisolated(unsafe) private static let iso8601: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
+    let store = HKHealthStore()
+    // Sendable value-type ISO-8601 formatter so nonisolated HKAnchoredObjectQuery
+    // result closures can format timestamps safely without `nonisolated(unsafe)`.
+    private static let iso8601Style = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 
-    private var observerTokens: [String: HKObserverQuery] = [:]
+    static func iso8601String(from date: Date) -> String {
+        date.formatted(iso8601Style)
+    }
+
+    var observerTokens: [String: HKObserverQuery] = [:]
     private var isAuthorized = false
+
+    // The Swift overlay doesn't expose a short case name (e.g. `.gad7`) for these — only
+    // the raw ObjC constant strings are documented (HKTypeIdentifiers.h) — so construct via
+    // RawRepresentable instead of guessing a synthesized short name.
+    @available(iOS 18.0, watchOS 11.0, macOS 15.0, *)
+    static let gad7AssessmentType = HKScoredAssessmentType(
+        HKScoredAssessmentTypeIdentifier(rawValue: "HKScoredAssessmentTypeIdentifierGAD7")
+    )
+    @available(iOS 18.0, watchOS 11.0, macOS 15.0, *)
+    static let phq9AssessmentType = HKScoredAssessmentType(
+        HKScoredAssessmentTypeIdentifier(rawValue: "HKScoredAssessmentTypeIdentifierPHQ9")
+    )
 
     // MARK: - Type catalogue
 
@@ -185,6 +196,25 @@ public actor HealthSyncEngine {
         list.append((.appleExerciseTime,         "HKQuantityTypeIdentifierAppleExerciseTime",         .minute()))
         list.append((.appleStandTime,            "HKQuantityTypeIdentifierAppleStandTime",            .minute()))
         list.append((.environmentalAudioExposure, "HKQuantityTypeIdentifierEnvironmentalAudioExposure", .decibelAWeightedSoundPressureLevel()))
+        // Mobility (iPhone motion coprocessor, iOS 14+) — non-obvious gait signals for the
+        // N-of-1 panorama: asymmetry/double-support can shift subtly with fatigue or affect
+        // before the person consciously notices.
+        list.append((.walkingSpeed,                       "HKQuantityTypeIdentifierWalkingSpeed",                       HKUnit(from: "m/s")))
+        list.append((.walkingStepLength,                  "HKQuantityTypeIdentifierWalkingStepLength",                  .meter()))
+        list.append((.walkingAsymmetryPercentage,         "HKQuantityTypeIdentifierWalkingAsymmetryPercentage",         .percent()))
+        list.append((.walkingDoubleSupportPercentage,     "HKQuantityTypeIdentifierWalkingDoubleSupportPercentage",     .percent()))
+        list.append((.stairAscentSpeed,                   "HKQuantityTypeIdentifierStairAscentSpeed",                   HKUnit(from: "m/s")))
+        list.append((.stairDescentSpeed,                  "HKQuantityTypeIdentifierStairDescentSpeed",                  HKUnit(from: "m/s")))
+        // Balance (iPhone motion coprocessor, iOS 15+) — steadiness score; a gradual decline
+        // can precede a fall-risk event, complementing the fall-risk category event below.
+        if #available(iOS 15.0, watchOS 8.0, *) {
+            list.append((.appleWalkingSteadiness, "HKQuantityTypeIdentifierAppleWalkingSteadiness", .percent()))
+        }
+        // Cardio recovery (Watch, iOS 16+) — how fast HR drops after exertion; an autonomic
+        // tone signal distinct from resting HR/HRV.
+        if #available(iOS 16.0, watchOS 9.0, *) {
+            list.append((.heartRateRecoveryOneMinute, "HKQuantityTypeIdentifierHeartRateRecoveryOneMinute", .count().unitDivided(by: .minute())))
+        }
         #endif
         return list
     }
@@ -200,6 +230,18 @@ public actor HealthSyncEngine {
         types.insert(HKObjectType.workoutType())
         if #available(iOS 18.0, watchOS 11.0, macOS 15.0, *) {
             types.insert(HKSampleType.stateOfMindType())
+        }
+        if #available(iOS 18.0, watchOS 11.0, *),
+           let apnea = HKCategoryType.categoryType(forIdentifier: .sleepApneaEvent) {
+            types.insert(apnea)
+        }
+        if #available(iOS 18.0, watchOS 11.0, macOS 15.0, *) {
+            types.insert(Self.gad7AssessmentType)
+            types.insert(Self.phq9AssessmentType)
+        }
+        if #available(iOS 15.0, watchOS 8.0, *),
+           let steadinessEvent = HKCategoryType.categoryType(forIdentifier: .appleWalkingSteadinessEvent) {
+            types.insert(steadinessEvent)
         }
         #if os(iOS) || os(watchOS)
         types.insert(HKObjectType.electrocardiogramType())   // Apple Watch ECG
@@ -265,6 +307,53 @@ public actor HealthSyncEngine {
             print("[HealthSyncEngine] ECG catch-up failed: \(error)")
         }
         #endif
+
+        // Mood (HKStateOfMind, iOS 18+) — authorized since line ~202 but never actually fetched
+        // until now; see fetchNewStateOfMind's doc comment for the full story.
+        if #available(iOS 18.0, watchOS 11.0, macOS 15.0, *) {
+            do {
+                let moods = try await fetchNewStateOfMind()
+                if !moods.isEmpty { await uploader.enqueue(healthSamples: moods) }
+            } catch {
+                print("[HealthSyncEngine] state-of-mind catch-up failed: \(error)")
+            }
+        }
+
+        // Clinical questionnaires (GAD-7/PHQ-9, iOS 18+) — read-only, filled out via Health app
+        if #available(iOS 18.0, watchOS 11.0, macOS 15.0, *) {
+            do {
+                let gad7 = try await fetchNewGAD7Assessments()
+                if !gad7.isEmpty { await uploader.enqueue(healthSamples: gad7) }
+            } catch {
+                print("[HealthSyncEngine] GAD-7 catch-up failed: \(error)")
+            }
+            do {
+                let phq9 = try await fetchNewPHQ9Assessments()
+                if !phq9.isEmpty { await uploader.enqueue(healthSamples: phq9) }
+            } catch {
+                print("[HealthSyncEngine] PHQ-9 catch-up failed: \(error)")
+            }
+        }
+
+        // Sleep apnea / breathing disturbances (Watch, watchOS 11+)
+        if #available(iOS 18.0, watchOS 11.0, *) {
+            do {
+                let apneaEvents = try await fetchNewSleepApneaEvents()
+                if !apneaEvents.isEmpty { await uploader.enqueue(sleepSamples: apneaEvents) }
+            } catch {
+                print("[HealthSyncEngine] sleep-apnea catch-up failed: \(error)")
+            }
+        }
+
+        // Fall-risk / walking-steadiness-decline events (iOS 15+)
+        if #available(iOS 15.0, watchOS 8.0, *) {
+            do {
+                let steadinessEvents = try await fetchNewWalkingSteadinessEvents()
+                if !steadinessEvents.isEmpty { await uploader.enqueue(sleepSamples: steadinessEvents) }
+            } catch {
+                print("[HealthSyncEngine] walking-steadiness catch-up failed: \(error)")
+            }
+        }
     }
 
     // MARK: - Background delivery registration
@@ -310,6 +399,53 @@ public actor HealthSyncEngine {
             print("[HealthSyncEngine] ECG background delivery failed: \(error)")
         }
         #endif
+
+        if #available(iOS 18.0, watchOS 11.0, macOS 15.0, *) {
+            let stateOfMindType = HKSampleType.stateOfMindType()
+            do {
+                try await store.enableBackgroundDelivery(for: stateOfMindType, frequency: .hourly)
+                registerStateOfMindObserver(uploader: uploader)
+            } catch {
+                print("[HealthSyncEngine] state-of-mind background delivery failed: \(error)")
+            }
+        }
+
+        if #available(iOS 18.0, watchOS 11.0, macOS 15.0, *) {
+            let gad7Type = Self.gad7AssessmentType
+            do {
+                try await store.enableBackgroundDelivery(for: gad7Type, frequency: .hourly)
+                registerGAD7Observer(uploader: uploader)
+            } catch {
+                print("[HealthSyncEngine] GAD-7 background delivery failed: \(error)")
+            }
+            let phq9Type = Self.phq9AssessmentType
+            do {
+                try await store.enableBackgroundDelivery(for: phq9Type, frequency: .hourly)
+                registerPHQ9Observer(uploader: uploader)
+            } catch {
+                print("[HealthSyncEngine] PHQ-9 background delivery failed: \(error)")
+            }
+        }
+
+        if #available(iOS 18.0, watchOS 11.0, *),
+           let apneaType = HKCategoryType.categoryType(forIdentifier: .sleepApneaEvent) {
+            do {
+                try await store.enableBackgroundDelivery(for: apneaType, frequency: .hourly)
+                registerSleepApneaObserver(uploader: uploader)
+            } catch {
+                print("[HealthSyncEngine] sleep-apnea background delivery failed: \(error)")
+            }
+        }
+
+        if #available(iOS 15.0, watchOS 8.0, *),
+           let steadinessEventType = HKCategoryType.categoryType(forIdentifier: .appleWalkingSteadinessEvent) {
+            do {
+                try await store.enableBackgroundDelivery(for: steadinessEventType, frequency: .hourly)
+                registerWalkingSteadinessObserver(uploader: uploader)
+            } catch {
+                print("[HealthSyncEngine] walking-steadiness background delivery failed: \(error)")
+            }
+        }
     }
 
     // MARK: - Anchor persistence
@@ -318,275 +454,14 @@ public actor HealthSyncEngine {
         "beagle.healthsync.anchors.\(label)"
     }
 
-    private func loadAnchor(for label: String) -> HKQueryAnchor? {
+    func loadAnchor(for label: String) -> HKQueryAnchor? {
         guard let data = UserDefaults.standard.data(forKey: anchorKey(for: label)) else { return nil }
         return try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: data)
     }
 
-    private func saveAnchor(_ anchor: HKQueryAnchor, for label: String) {
+    func saveAnchor(_ anchor: HKQueryAnchor, for label: String) {
         guard let data = try? NSKeyedArchiver.archivedData(withRootObject: anchor, requiringSecureCoding: true) else { return }
         UserDefaults.standard.set(data, forKey: anchorKey(for: label))
     }
-
-    // MARK: - HKAnchoredObjectQuery helpers
-
-    private func fetchNewQuantitySamples(
-        type: HKQuantityType,
-        label: String,
-        unit: HKUnit
-    ) async throws -> [PhysioHealthSample] {
-        let anchor = loadAnchor(for: label)
-        return try await withCheckedThrowingContinuation { continuation in
-            let query = HKAnchoredObjectQuery(
-                type: type,
-                predicate: nil,
-                anchor: anchor,
-                limit: HKObjectQueryNoLimit
-            ) { [weak self] _, added, _, newAnchor, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                    return
-                }
-                guard let self else { continuation.resume(returning: []); return }
-                if let newAnchor { Task { await self.saveAnchor(newAnchor, for: label) } }
-                let samples = (added as? [HKQuantitySample] ?? []).map { s -> PhysioHealthSample in
-                    PhysioHealthSample(
-                        uuid: s.uuid.uuidString,
-                        ts: Self.iso8601.string(from: s.startDate),
-                        endTs: Self.iso8601.string(from: s.endDate),
-                        type: label,
-                        value: s.quantity.doubleValue(for: unit),
-                        unit: unit.unitString,
-                        source: s.sourceRevision.source.bundleIdentifier,
-                        device: s.device?.name
-                    )
-                }
-                continuation.resume(returning: samples)
-            }
-            store.execute(query)
-        }
-    }
-
-    private func fetchNewSleepSamples() async throws -> [PhysioSleepSample] {
-        let label = "HKCategoryTypeIdentifierSleepAnalysis"
-        guard let type = HKCategoryType.categoryType(forIdentifier: .sleepAnalysis) else { return [] }
-        let anchor = loadAnchor(for: label)
-        return try await withCheckedThrowingContinuation { continuation in
-            let query = HKAnchoredObjectQuery(
-                type: type,
-                predicate: nil,
-                anchor: anchor,
-                limit: HKObjectQueryNoLimit
-            ) { [weak self] _, added, _, newAnchor, error in
-                if let error { continuation.resume(throwing: error); return }
-                guard let self else { continuation.resume(returning: []); return }
-                if let newAnchor { Task { await self.saveAnchor(newAnchor, for: label) } }
-                let samples = (added as? [HKCategorySample] ?? []).map { s in
-                    PhysioSleepSample(
-                        uuid: s.uuid.uuidString,
-                        ts: Self.iso8601.string(from: s.startDate),
-                        endTs: Self.iso8601.string(from: s.endDate),
-                        type: label,
-                        value: s.value,
-                        source: s.sourceRevision.source.bundleIdentifier,
-                        device: s.device?.name
-                    )
-                }
-                continuation.resume(returning: samples)
-            }
-            store.execute(query)
-        }
-    }
-
-    private func fetchNewWorkouts() async throws -> [PhysioWorkoutSample] {
-        let label = "HKWorkoutType"
-        let type = HKObjectType.workoutType()
-        let anchor = loadAnchor(for: label)
-        return try await withCheckedThrowingContinuation { continuation in
-            let query = HKAnchoredObjectQuery(
-                type: type,
-                predicate: nil,
-                anchor: anchor,
-                limit: HKObjectQueryNoLimit
-            ) { [weak self] _, added, _, newAnchor, error in
-                if let error { continuation.resume(throwing: error); return }
-                guard let self else { continuation.resume(returning: []); return }
-                if let newAnchor { Task { await self.saveAnchor(newAnchor, for: label) } }
-                let workouts = (added as? [HKWorkout] ?? []).map { w in
-                    PhysioWorkoutSample(
-                        uuid: w.uuid.uuidString,
-                        ts: Self.iso8601.string(from: w.startDate),
-                        endTs: Self.iso8601.string(from: w.endDate),
-                        type: label,
-                        activityType: w.workoutActivityType.rawValue,
-                        durationSeconds: w.duration,
-                        totalEnergyKcal: w.totalEnergyBurned?.doubleValue(for: .kilocalorie()),
-                        totalDistanceMeters: w.totalDistance?.doubleValue(for: .meter()),
-                        source: w.sourceRevision.source.bundleIdentifier,
-                        device: w.device?.name
-                    )
-                }
-                continuation.resume(returning: workouts)
-            }
-            store.execute(query)
-        }
-    }
-
-    // MARK: - Observer registration (HKObserverQuery, background)
-
-    private func registerObserver(
-        for type: HKQuantityType,
-        label: String,
-        unit: HKUnit,
-        uploader: PhysiomeUploader
-    ) {
-        let query = HKObserverQuery(sampleType: type, predicate: nil) { [weak self] _, completionHandler, error in
-            let complete = SendableObserverCompletion(completionHandler)
-            guard let self, error == nil else { complete(); return }
-            Task {
-                do {
-                    let samples = try await self.fetchNewQuantitySamples(type: type, label: label, unit: unit)
-                    if !samples.isEmpty { await uploader.enqueue(healthSamples: samples) }
-                    await uploader.flush()
-                } catch {
-                    print("[HealthSyncEngine] observer fetch failed for \(label): \(error)")
-                }
-                complete()
-            }
-        }
-        observerTokens[label] = query
-        store.execute(query)
-    }
-
-    private func registerSleepObserver(uploader: PhysiomeUploader) {
-        guard let type = HKCategoryType.categoryType(forIdentifier: .sleepAnalysis) else { return }
-        let query = HKObserverQuery(sampleType: type, predicate: nil) { [weak self] _, completionHandler, error in
-            let complete = SendableObserverCompletion(completionHandler)
-            guard let self, error == nil else { complete(); return }
-            Task {
-                do {
-                    let samples = try await self.fetchNewSleepSamples()
-                    if !samples.isEmpty { await uploader.enqueue(sleepSamples: samples) }
-                    await uploader.flush()
-                } catch {
-                    print("[HealthSyncEngine] sleep observer fetch failed: \(error)")
-                }
-                complete()
-            }
-        }
-        observerTokens["HKCategoryTypeIdentifierSleepAnalysis"] = query
-        store.execute(query)
-    }
-
-    private func registerWorkoutObserver(uploader: PhysiomeUploader) {
-        let type = HKObjectType.workoutType()
-        let query = HKObserverQuery(sampleType: type, predicate: nil) { [weak self] _, completionHandler, error in
-            let complete = SendableObserverCompletion(completionHandler)
-            guard let self, error == nil else { complete(); return }
-            Task {
-                do {
-                    let workouts = try await self.fetchNewWorkouts()
-                    if !workouts.isEmpty { await uploader.enqueue(workoutSamples: workouts) }
-                    await uploader.flush()
-                } catch {
-                    print("[HealthSyncEngine] workout observer fetch failed: \(error)")
-                }
-                complete()
-            }
-        }
-        observerTokens["HKWorkoutType"] = query
-        store.execute(query)
-    }
-
-    // MARK: - ECG (Apple Watch electrocardiogram)
-    #if os(iOS) || os(watchOS)
-
-    /// ECG is a special sample type (a voltage time-series), not a scalar quantity. We
-    /// emit one health_sample per ECG carrying the average heart rate as the value and
-    /// the clinically meaningful scalars (classification, symptoms, sampling frequency,
-    /// measurement count) in metadata — the raw waveform is intentionally not streamed.
-    private func fetchNewECG() async throws -> [PhysioHealthSample] {
-        let label = "HKElectrocardiogram"
-        let type = HKObjectType.electrocardiogramType()
-        let anchor = loadAnchor(for: label)
-        return try await withCheckedThrowingContinuation { continuation in
-            let query = HKAnchoredObjectQuery(
-                type: type, predicate: nil, anchor: anchor, limit: HKObjectQueryNoLimit
-            ) { [weak self] _, added, _, newAnchor, error in
-                if let error { continuation.resume(throwing: error); return }
-                guard let self else { continuation.resume(returning: []); return }
-                if let newAnchor { Task { await self.saveAnchor(newAnchor, for: label) } }
-                let bpm = HKUnit.count().unitDivided(by: .minute())
-                let samples = (added as? [HKElectrocardiogram] ?? []).map { ecg -> PhysioHealthSample in
-                    let avg = ecg.averageHeartRate?.doubleValue(for: bpm)
-                    var meta: [String: String] = [
-                        "classification": Self.ecgClassification(ecg.classification),
-                        "symptoms": Self.ecgSymptoms(ecg.symptomsStatus),
-                        "num_voltage_measurements": String(ecg.numberOfVoltageMeasurements),
-                    ]
-                    if let f = ecg.samplingFrequency?.doubleValue(for: .hertz()) {
-                        meta["sampling_frequency_hz"] = String(f)
-                    }
-                    return PhysioHealthSample(
-                        uuid: ecg.uuid.uuidString,
-                        ts: Self.iso8601.string(from: ecg.startDate),
-                        endTs: Self.iso8601.string(from: ecg.endDate),
-                        type: label,
-                        value: avg ?? 0,
-                        unit: "count/min",
-                        source: ecg.sourceRevision.source.bundleIdentifier,
-                        device: ecg.device?.name,
-                        metadata: meta
-                    )
-                }
-                continuation.resume(returning: samples)
-            }
-            store.execute(query)
-        }
-    }
-
-    private func registerECGObserver(uploader: PhysiomeUploader) {
-        let type = HKObjectType.electrocardiogramType()
-        let query = HKObserverQuery(sampleType: type, predicate: nil) { [weak self] _, completionHandler, error in
-            let complete = SendableObserverCompletion(completionHandler)
-            guard let self, error == nil else { complete(); return }
-            Task {
-                do {
-                    let ecgs = try await self.fetchNewECG()
-                    if !ecgs.isEmpty { await uploader.enqueue(healthSamples: ecgs) }
-                    await uploader.flush()
-                } catch {
-                    print("[HealthSyncEngine] ECG observer fetch failed: \(error)")
-                }
-                complete()
-            }
-        }
-        observerTokens["HKElectrocardiogram"] = query
-        store.execute(query)
-    }
-
-    private static func ecgClassification(_ c: HKElectrocardiogram.Classification) -> String {
-        switch c {
-        case .notSet: return "notSet"
-        case .sinusRhythm: return "sinusRhythm"
-        case .atrialFibrillation: return "atrialFibrillation"
-        case .inconclusiveLowHeartRate: return "inconclusiveLowHeartRate"
-        case .inconclusiveHighHeartRate: return "inconclusiveHighHeartRate"
-        case .inconclusivePoorReading: return "inconclusivePoorReading"
-        case .inconclusiveOther: return "inconclusiveOther"
-        case .unrecognized: return "unrecognized"
-        @unknown default: return "unknown"
-        }
-    }
-
-    private static func ecgSymptoms(_ s: HKElectrocardiogram.SymptomsStatus) -> String {
-        switch s {
-        case .notSet: return "notSet"
-        case .none: return "none"
-        case .present: return "present"
-        @unknown default: return "unknown"
-        }
-    }
-    #endif
 }
 #endif

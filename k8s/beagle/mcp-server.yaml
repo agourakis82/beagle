@@ -31,11 +31,13 @@ spec:
       containers:
         - name: beagle-mcp-server
           image: 192.168.3.207:5003/beagle-mcp-server:dreamcycle-d52e1180@sha256:2d8e34e020efae02c5e27e576e54132dd9407bc4998f2022025c488c203a65e7
-          imagePullPolicy: Always
+          imagePullPolicy: IfNotPresent
           ports:
             - name: http
               containerPort: 3000
           env:
+            - name: MEMORY_PG_QUERY_URL
+              value: http://memory-pg-serve.beagle.svc.cluster.local
             - name: MCP_TRANSPORT
               value: http
             - name: MCP_HTTP_PORT
@@ -52,14 +54,14 @@ spec:
               value: "true"
             - name: MCP_TOOL_SURFACE
               value: trusted_full
+            # Static bearers stay enabled: the Grok Bot connector authenticates
+            # with a dedicated scoped token from MCP_TOKEN_SCOPE_MAP.
             - name: MCP_ALLOW_LEGACY_BEARER
-              value: "false"
+              value: "true"
             - name: BEAGLE_CORE_URL
               value: http://beagle-core.beagle.svc.cluster.local:8080
             - name: BEAGLE_COCKPIT_URL
               value: http://project-cockpit.beagle.svc.cluster.local
-            - name: BEAGLE_MEMORY_ENGINE_URL
-              value: http://beagle-memory-engine.beagle-memory-lab.svc.cluster.local:8090
             - name: BEAGLE_MEMORY_HOT_PATH
               value: hypermemory_multivector
             - name: BEAGLE_MEMORY_RANKING_POLICY
@@ -77,8 +79,8 @@ spec:
             - name: BEAGLE_CORE_API_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: beagle-core-secrets
-                  key: BEAGLE_API_TOKEN
+                  name: beagle-core-tokens
+                  key: operator-token
                   optional: true
             - name: MCP_AUTH_TOKEN
               valueFrom:
@@ -112,6 +114,14 @@ spec:
                   optional: true
             - name: LOG_LEVEL
               value: info
+            - name: MCP_TOKEN_SCOPE_MAP
+              valueFrom:
+                secretKeyRef:
+                  name: beagle-mcp-grok-token
+                  key: scope_map
+            # Backend (beagle-memory-lab memory engine) is decommissioned.
+            - name: MCP_DISABLED_TOOLS
+              value: beagle_memory_engine_status,beagle_semantic_index_status,beagle_memoryarena_benchmark_status,beagle_memory_benchmark_status,beagle_memory_mesh_query,beagle_retrieval_trace,beagle_retrieval_agent_query,beagle_semantic_index_rebuild,beagle_dreamcycle_run,beagle_memoryarena_benchmark_run,beagle_memory_bakeoff_run,beagle_memory_engine_eval_run,beagle_memory_benchmark_run,beagle_memory_truthset_draft,beagle_memory_engine_governance_evaluate
           readinessProbe:
             httpGet:
               path: /ready

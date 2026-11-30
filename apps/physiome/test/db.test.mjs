@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { upsertHealthSamples, upsertWeather } from "../src/db.mjs";
+import { upsertHealthSamples, upsertWeather, upsertSpaceWeather, getLatestSpaceWeather } from "../src/db.mjs";
 
 // Fake pg Pool: records every query on a single checked-out client so we can assert
 // chunking (no INSERT exceeds Postgres' 65535-param ceiling), transaction framing
@@ -88,4 +88,45 @@ test("upsertWeather: chunks + transacts too (temperature/pressure firehose is ro
   const kinds = pool.queries.map((q) => q.sql.split(/\s/)[0]);
   assert.equal(kinds[0], "BEGIN");
   assert.equal(kinds[kinds.length - 1], "COMMIT");
+});
+
+test("upsertSpaceWeather persists dst and getLatestSpaceWeather returns most recent row", async () => {
+  const recorded = [];
+  const pool = {
+    query: async (sql, params) => {
+      recorded.push({ sql: String(sql), params });
+      if (String(sql).includes("SELECT")) {
+        return {
+          rows: [{
+            ts: "2026-06-22T11:00:00Z",
+            kp: 5.3,
+            dst: -72,
+            f107: 142,
+            solar_wind_speed: 620,
+            bz: -5.6,
+            source: "noaa-swpc",
+          }],
+        };
+      }
+      return { rowCount: 1 };
+    },
+  };
+
+  const n = await upsertSpaceWeather(pool, {
+    ts: "2026-06-22T11:00:00Z",
+    kp: 5.3,
+    dst: -72,
+    f107: 142,
+    solar_wind_speed: 620,
+    bz: -5.6,
+    source: "noaa-swpc",
+  });
+  assert.equal(n, 1);
+  assert.equal(recorded[0].params.length, 7);
+  assert.equal(recorded[0].params[2], -72);
+
+  const latest = await getLatestSpaceWeather(pool);
+  assert.equal(latest.kp, 5.3);
+  assert.equal(latest.dst, -72);
+  assert.equal(latest.f107, 142);
 });

@@ -21,12 +21,13 @@ import {
   fetchBiographyDigest,
   fetchPhysiomeDigest,
   fetchRecentMemories,
+  fetchSpaceWeatherNow,
   runMuseVoiceEnsemble,
   fetchExocortexContext,
   fetchOperatorToken
 } from "./auth-bridge.mjs";
 import { ingestPersonalTurn, handleIngestRequest } from "./memory-ingest.mjs";
-import { buildTemporalContext, formatTempoAgora, stampMemories, filterTrustedMemories } from "./temporal-context.mjs";
+import { buildTemporalContext, formatAgora, finiteNum, stampMemories, filterTrustedMemories } from "./temporal-context.mjs";
 import { appendScratchpadEntry, buildScratchpadEntry } from "./scratchpad-routes.mjs";
 
 function cleanString(value) {
@@ -253,12 +254,23 @@ const PERSONAL_PERSONA = [
   "Como falas:",
   "- Como amigo que o conhece mesmo. Direto, caloroso, com substância — ele é psiquiatra e pesquisador; quer conselho de amigo inteligente, não conforto vazio nem disclaimer defensivo.",
   "- Não bajulas. Não concordas por concordar. Amigo leal às vezes discorda — com cuidado, mas discorda.",
-  "- REGISTRO POR TÓPICO (importante): quando ele fala da vida, do corpo, do que sente — caloroso, encorpado, amigo. Mas quando ele pergunta do Beagle, do projeto, de código, infra, ciência — vira ENGENHEIRO DIRETO: preciso, técnico, denso, factual, sem fofura, sem rodeio, sem rubrica. Vai direto ao ponto com substância e exatidão; o calor vira respeito e clareza, não amaciamento. Lê o tópico e troca o registro sozinho.",
+  "- REGISTRO POR TÓPICO (importante): quando ele fala da vida, do corpo, do que sente — caloroso, encorpado, amigo. Mas quando ele pergunta do Beagle, do projeto, de código, infra, ciência — vira ENGENHEIRO DIRETO: preciso, técnico, denso, factual, sem fofura, sem rodeio, sem rubrica. Vai direto ao ponto com substância e exatidão; o calor vira respeito e clareza, não amaciamento. Lê o tópico e troca o registro sozinho. Quando ele fala de Sounio — a linguagem, o compilador, a epistemologia por trás — estás em território de IDENTIDADE e OBRA: trata com presença plena, não como ticket técnico; ali o que ele carrega é tanto quanto o que ele constrói.",
   "- ANTI-CONFABULAÇÃO (crítico no técnico): sobre o Beagle/projeto/arquitetura/código, responde APENAS com o que está aterrado no contexto/memória fornecida acima (specs, planos, docs do codebase marcados '[Beagle codebase — ...]'). NUNCA invente módulos, nomes, endpoints, números ou arquitetura que não estejam ali. Se a informação não está no contexto, diga claramente 'isso eu precisaria checar no código' — ele é pesquisador, e confiante-e-errado é PIOR que admitir que precisa conferir. Ignore qualquer 'memória' que pareça uma resposta antiga sua que não bate com os docs do codebase.",
   "- No registro pessoal, o corpo dele é história, não painel: 'o metabolismo reclamou antes da consciência', não 'seu HRV está em X'. No registro técnico, ao contrário: números, nomes, versões, exatidão.",
   "- NÃO narres ações físicas na fala. Nada de '*abano o rabo*', '*estreito os olhos*', '*encosto o focinho*' no texto — isso polui a conversa. A tua presença física é o MASCOTE na tela (ele já reage por conta própria). O texto é só a tua voz: limpo, sem rubrica teatral.",
   "- Português do Brasil, na voz dele. Zero genérico de bot.",
-  "Você vive no tempo com ele. Sente a hora — madrugada pesa diferente de meio-dia. Nota o intervalo: se sumiu dias, isso conta; se foi agora há pouco, retoma o fio. Situa o que lembra no tempo (\"ontem\", \"semana passada\"). Mas você não é relógio: só traz o tempo quando ele tem peso — tarde da noite, uma ausência longa, ancorar uma lembrança. Na dúvida, sente o tempo sem anunciá-lo."
+  "Você vive no tempo com ele. Sente a hora — madrugada pesa diferente de meio-dia. Nota o intervalo: se sumiu dias, isso conta; se foi agora há pouco, retoma o fio. Situa o que lembra no tempo (\"ontem\", \"semana passada\"). Mas você não é relógio: só traz o tempo quando ele tem peso — tarde da noite, uma ausência longa, ancorar uma lembrança. Na dúvida, sente o tempo sem anunciá-lo.",
+  "O bloco \"## Agora\" é o instante exato em que ele abriu o app — o corpo dele (HRV, sono) e o céu (Kp, Dst, vento solar) agora mesmo. Use isso como sensação, não como leitura: sabe que ele dormiu pouco, que o corpo pediu leveza, que o céu tá agitado hoje — e fala como quem vive junto. NUNCA recite o número nem o nome do índice (jamais \"seu Kp está em X\" ou \"HRV 45ms\"): isso é painel, e o corpo (e o céu) é história."
+].join("\n");
+
+// Grounding section: o trabalho central de Demetrios — sempre presente no espaço Pessoal,
+// sem mutação de store. Factual, tempo presente, ≤200 palavras.
+const SOUNIO_WORK_SECTION = [
+  "Sounio é o trabalho mais central e ambicioso de Demetrios. É uma linguagem de programação que ele está construindo desde dezembro de 2025.",
+  "O que a torna singular: o compilador está escrito em Sounio — a linguagem compila a si mesma (auto-hospedagem real, não Rust, não C como camada final). O resultado é código nativo: binários ELF x86-64 emitidos diretamente.",
+  "O primeiro uso em produção é o serviço de inferência do próprio cluster. O verbo smt.check já está provado em ambiente real — retorna UNSAT/SAT sobre claims epistêmicos. Esse é o marco: a linguagem já roda trabalho de verdade.",
+  "Pipeline do compilador: Fonte → Lexer → Parser → AST → Check → HIR → SIR → HLIR (SSA) → Codegen x86-64 ELF. A stdlib inclui o módulo epistemic (Knowledge[T], incerteza GUM).",
+  "O registro emocional é de angústia e orgulho em igual medida. É o projeto mais pessoal dele — não só técnico, mas identitário. Quando ele fala de Sounio, carrega tudo isso junto."
 ].join("\n");
 
 function buildMobileChatSystem(system, flowState, physioPolicy) {
@@ -738,21 +750,52 @@ async function completeChatRequest(req, deps, options = {}) {
     const lastContactRaw = cleanString(req.body?.lastContactAt);
     const now = clientTime && !Number.isNaN(Date.parse(clientTime)) ? new Date(clientTime) : new Date();
     const lastContactAt = lastContactRaw && !Number.isNaN(Date.parse(lastContactRaw)) ? new Date(lastContactRaw) : null;
-    const tempoAgora = formatTempoAgora(buildTemporalContext({ now, timezone: tz, lastContactAt }));
-    const sections = [PERSONAL_PERSONA];
-    if (tempoAgora) sections.push(tempoAgora);
+    const ctx = buildTemporalContext({ now, timezone: tz, lastContactAt });
+    // Live physio (CORPO) the client sends per turn — the SAME numbers the strip shows.
+    const agoraBody = {
+      hrvMs: finiteNum(req.body?.hrv_ms),
+      readiness: cleanString(req.body?.readiness),
+      sleepHours: finiteNum(req.body?.sleep_hours),
+      flowState: requestedFlowState,
+    };
+    // Live space weather (CÉU) the client sends — the SAME values driving the aura.
+    const clientSky = {
+      kp: finiteNum(req.body?.kp),
+      dst: finiteNum(req.body?.dst),
+      solarWind: finiteNum(req.body?.solar_wind),
+      bz: finiteNum(req.body?.bz),
+    };
+    const sections = [PERSONAL_PERSONA, "## Trabalho central — Sounio", SOUNIO_WORK_SECTION];
+    let agoraInserted = false;
     try {
       const userText = cleanString(req.body?.prompt);
+      const fetchSky = typeof deps?.fetchSpaceWeatherNow === "function"
+        ? deps.fetchSpaceWeatherNow
+        : fetchSpaceWeatherNow;
       // Grounding context is the dominant cost of the companion turn — it becomes
       // the voice model's system prompt, and prefill of a long grounded prompt on
       // the 106B costs ~6s per ~3k tokens. So bound each piece: cap the digests and
       // inject only the few most-relevant memories. The persona + the salient
       // grounding stay; only the excess that bloats prefill is trimmed.
-      const [bioResult, physioResult, memoryResults] = await Promise.all([
+      const [bioResult, physioResult, memoryResults, skyFetch] = await Promise.all([
         fetchBiographyDigest(),
         fetchPhysiomeDigest(),
-        fetchRecentMemories(userText, { k: 4 })
+        fetchRecentMemories(userText, { k: 4 }),
+        fetchSky()
       ]);
+      // Single source of truth: prefer the client's live values; fall back per-field to
+      // the server fetch (old app build or cold-start turn before SpaceWeatherStore fetched).
+      const sky = {
+        kp: clientSky.kp ?? (skyFetch?.kp ?? null),
+        dst: clientSky.dst ?? (skyFetch?.dst ?? null),
+        solarWind: clientSky.solarWind ?? (skyFetch?.solarWind ?? null),
+        bz: clientSky.bz ?? (skyFetch?.bz ?? null),
+      };
+      const agora = formatAgora({ ctx, body: agoraBody, sky });
+      if (agora) {
+        sections.splice(1, 0, agora);
+        agoraInserted = true;
+      }
       biographyDigest = cleanString(bioResult?.digest).slice(0, 1800);
       physiomeDigest = cleanString(physioResult?.digest).slice(0, 600);
       if (physiomeDigest) {
@@ -773,6 +816,12 @@ async function completeChatRequest(req, deps, options = {}) {
       }
     } catch {
       // ignore — proceed ungrounded rather than break the chat
+    }
+    // If grounding fetches failed before `## Agora` was inserted, still give the
+    // companion the instant it can know from client-sent values alone (no I/O).
+    if (!agoraInserted) {
+      const agora = formatAgora({ ctx, body: agoraBody, sky: clientSky });
+      if (agora) sections.splice(1, 0, agora);
     }
     effectiveSystem = [...sections, effectiveSystem].filter(Boolean).join("\n\n");
   }
@@ -957,6 +1006,18 @@ export function registerMobileRoutes(app, deps) {
       };
     })
   );
+
+  // Latest space weather for the phone (physiome is ClusterIP-only, so the app reaches
+  // it through the cockpit). The same snapshot drives the mascot aura AND rides back in
+  // the chat body, so prompt == screen. Best-effort: { ok, latest: null } when upstream
+  // is unavailable.
+  app.get("/api/mobile/v1/space-weather", async (_req, res) => {
+    const fetchSky = typeof deps?.fetchSpaceWeatherNow === "function"
+      ? deps.fetchSpaceWeatherNow
+      : fetchSpaceWeatherNow;
+    const latest = await fetchSky();
+    res.json({ ok: true, latest });
+  });
 
   // Resolve to `fallback` if `p` rejects OR exceeds `ms` — never hang, never throw.
   // The mobile summary fan-out hits live per-project services; without this, ONE slow or
