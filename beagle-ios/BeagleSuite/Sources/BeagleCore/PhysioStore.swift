@@ -415,6 +415,9 @@ public final class PhysioStore {
             )
 
             let stateOfMindValence = await queryStateOfMind()
+            // The `## Agora` affect/heart lines: his own logged State of Mind (with labels and
+            // time) and the latest heart-rate sample. AfetoAoVivo applies recency at send time.
+            AfetoAoVivo.definir(await queryAfetoDoMomento())
 
             cognitivePosture = CognitivePosture(
                 hrv: hrv?.value,
@@ -442,6 +445,7 @@ public final class PhysioStore {
         var readTypes: Set<HKObjectType> = [
             HKQuantityType.quantityType(forIdentifier: .heartRateVariabilitySDNN)!,
             HKQuantityType.quantityType(forIdentifier: .restingHeartRate)!,
+            HKQuantityType(.heartRate),
             HKQuantityType(.respiratoryRate),
             HKQuantityType(.appleSleepingWristTemperature),
             HKCategoryType.categoryType(forIdentifier: .sleepAnalysis)!,
@@ -663,6 +667,89 @@ public final class PhysioStore {
 
         guard totalAsleepSeconds > 0 else { return nil }
         return deepREMSeconds / totalAsleepSeconds
+    }
+
+    /// Latest State of Mind (last 6 h, with labels, kind and date) + latest heart-rate sample.
+    /// Best-effort: any failure yields the fields that did load, never a fabricated value.
+    private func queryAfetoDoMomento() async -> AfetoDoMomento {
+        var afeto = AfetoDoMomento()
+        if let hr = try? await latestQuantitySample(
+            identifier: .heartRate,
+            unit: HKUnit.count().unitDivided(by: .minute()),
+            lookbackDays: 1
+        ) {
+            afeto.batimentoBpm = hr.value
+            afeto.batimentoEm = hr.date
+        }
+        guard #available(iOS 18.0, watchOS 11.0, macOS 15.0, *) else { return afeto }
+        let end = Date()
+        let predicate = HKQuery.predicateForSamples(
+            withStart: end.addingTimeInterval(-AfetoAoVivo.janelaAfeto), end: end
+        )
+        let sort = NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)
+        let sample: HKStateOfMind? = try? await withCheckedThrowingContinuation { continuation in
+            let query = HKSampleQuery(
+                sampleType: HKSampleType.stateOfMindType(), predicate: predicate, limit: 1, sortDescriptors: [sort]
+            ) { _, samples, error in
+                if let error { continuation.resume(throwing: error); return }
+                continuation.resume(returning: samples?.first as? HKStateOfMind)
+            }
+            healthStore.execute(query)
+        }
+        if let sample {
+            afeto.valence = sample.valence
+            afeto.rotulos = sample.labels.compactMap(Self.chaveDoRotulo)
+            afeto.humorDoDia = sample.kind == .dailyMood
+            afeto.registradoEm = sample.endDate
+        }
+        return afeto
+    }
+
+    /// Stable key for each HKStateOfMind.Label (imported ObjC enum: String(describing:) is not
+    /// guaranteed to be the case name). Keys match AfetoAoVivo.rotulosPT.
+    @available(iOS 18.0, watchOS 11.0, macOS 15.0, *)
+    private static func chaveDoRotulo(_ label: HKStateOfMind.Label) -> String? {
+        switch label {
+        case .amazed: "amazed"
+        case .amused: "amused"
+        case .angry: "angry"
+        case .anxious: "anxious"
+        case .ashamed: "ashamed"
+        case .brave: "brave"
+        case .calm: "calm"
+        case .content: "content"
+        case .disappointed: "disappointed"
+        case .discouraged: "discouraged"
+        case .disgusted: "disgusted"
+        case .embarrassed: "embarrassed"
+        case .excited: "excited"
+        case .frustrated: "frustrated"
+        case .grateful: "grateful"
+        case .guilty: "guilty"
+        case .happy: "happy"
+        case .hopeless: "hopeless"
+        case .irritated: "irritated"
+        case .jealous: "jealous"
+        case .joyful: "joyful"
+        case .lonely: "lonely"
+        case .passionate: "passionate"
+        case .peaceful: "peaceful"
+        case .proud: "proud"
+        case .relieved: "relieved"
+        case .sad: "sad"
+        case .scared: "scared"
+        case .stressed: "stressed"
+        case .surprised: "surprised"
+        case .worried: "worried"
+        case .annoyed: "annoyed"
+        case .confident: "confident"
+        case .drained: "drained"
+        case .hopeful: "hopeful"
+        case .indifferent: "indifferent"
+        case .overwhelmed: "overwhelmed"
+        case .satisfied: "satisfied"
+        @unknown default: nil
+        }
     }
 
     /// Query the latest State of Mind valence from HealthKit (iOS 18+).

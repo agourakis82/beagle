@@ -74,6 +74,8 @@ extension BeagleClient {
         if let bz { body["bz"] = bz }
         if let voiceWpm { body["voice_speech_rate_wpm"] = voiceWpm }
         if let voicePausa { body["voice_pause_ratio"] = voicePausa }
+        // His logged State of Mind (≤6 h, with labels) and a fresh heart-rate sample (≤15 min).
+        AfetoAoVivo.aplicar(&body)
     }
 
     // MARK: - A boca
