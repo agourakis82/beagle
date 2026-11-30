@@ -147,7 +147,7 @@ spec:
         - secretRef:
             name: beagle-telegram-secrets
             optional: true
-        image: 192.168.3.207:5003/project-cockpit:userturn-e7123e21@sha256:ffb74073cbcc21bb6a721a35c2168e7d0ee74517a84aabac0c66ea92b8338f61
+        image: 192.168.3.207:5003/project-cockpit:recall-c5070919@sha256:84670d8cee355540fc4434d8a943996dec34da9157ba42a6b883ba2417770baa
         imagePullPolicy: IfNotPresent
         livenessProbe:
           exec:
