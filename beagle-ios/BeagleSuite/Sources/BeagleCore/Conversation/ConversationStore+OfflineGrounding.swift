@@ -224,6 +224,19 @@ public struct BulaTrecho: Sendable {
 public final class BulaStore: @unchecked Sendable {
     public static let shared = BulaStore()
 
+    /// DESLIGADO em 2026-11-29: a consulta entregava a bula ERRADA como verbatim citado.
+    ///
+    /// `consulta` aceita um fármaco quando UMA palavra (≥4 letras) casa por prefixo e
+    /// desempata pelo primeiro da lista. Verificado contra o bula.sqlite do bundle:
+    /// "cloridrato de metformina" → amitriptilina (rowid 108 vence o 111);
+    /// "insulina glargina" → insulina aspart (249 vence o 253). A própria base também
+    /// troca rótulos (insulina NPH → forma inalável). Uma dose de outra droga com cara
+    /// de fonte é pior que nenhuma fonte, então até o casamento exigir o nome inteiro,
+    /// filtrar via/forma e ter teste de corretude, `consulta` devolve nil — e todos os
+    /// chamadores (chat offline, voz, App Intents, tools) já tratam nil omitindo a bula.
+    /// PCDT e `buscarFarmacosSemelhantes` (só nomes) seguem ativos.
+    public static let consultaDeBulaHabilitada = false
+
     private struct Farmaco {
         let id: Int64
         let pt: String
@@ -236,9 +249,13 @@ public final class BulaStore: @unchecked Sendable {
     private var farmacos: [Farmaco] = []
     public private(set) var disponivel = false
 
-    private init() {
-        let url = Bundle.main.url(forResource: "bula", withExtension: "sqlite")
-            ?? Bundle(for: BulaStore.self).url(forResource: "bula", withExtension: "sqlite")
+    private convenience init() {
+        self.init(url: Bundle.main.url(forResource: "bula", withExtension: "sqlite")
+            ?? Bundle(for: BulaStore.self).url(forResource: "bula", withExtension: "sqlite"))
+    }
+
+    /// Opens a specific database file — used by tests against the real bundled base.
+    init(url: URL?) {
         guard let url else { return }
         guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return }
         carregaIndice()
@@ -348,7 +365,7 @@ public final class BulaStore: @unchecked Sendable {
 
     /// Devolve o trecho verbatim, ou nil — e nil significa que o app deve recusar.
     public func consulta(_ pergunta: String) -> BulaTrecho? {
-        guard disponivel else { return nil }
+        guard Self.consultaDeBulaHabilitada, disponivel else { return nil }
         let q = normaliza(pergunta)
         let tokens = q.split(separator: " ").map(String.init)
             .filter { $0.count >= 4 && !Self.paradas.contains($0) }
