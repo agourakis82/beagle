@@ -120,12 +120,18 @@ export async function captureRecord(pool, rec) {
       }
     }
 
-    // Insert the record; on duplicate content_sha256 do nothing.
+    // Assign the same conservative base tier as promoteRecords immediately.
+    // Otherwise trustworthy provenance remains invisible to filtered recall until
+    // the six-hour promotion job. This never establishes corroboration or truth.
+    // On duplicate content_sha256 do nothing: a replay must not upgrade provenance.
     const ins = await client.query(
       `INSERT INTO records
          (source_type, content, metadata, occurred_at, content_sha256, privacy_class, decay_class,
-          prov_actor, prov_surface, prov_derived_from, prov_confidence, prov_asserted_at, prov_orphan)
-       VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10::uuid[], $11, $12, $13)
+          prov_actor, prov_surface, prov_derived_from, prov_confidence, prov_asserted_at, prov_orphan, trust_tier)
+       VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9, $10::uuid[], $11, $12, $13,
+         CASE WHEN $13 THEN 'unverified'
+              WHEN $8 IN ('user_stated', 'external_import', 'model_distilled') THEN 'claimed'
+              ELSE 'unverified' END)
        ON CONFLICT (content_sha256) DO NOTHING
        RETURNING id`,
       [
