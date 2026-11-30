@@ -91,6 +91,10 @@ public final class HPCStore {
         jobQueue.value?.allocatedGPUs ?? 0
     }
 
+    public var slurmAvailable: Bool? {
+        jobQueue.value?.slurmAvailable
+    }
+
     public var gpuUtilizationPercent: Double {
         guard totalGPUs > 0 else { return 0 }
         return Double(allocatedGPUs) / Double(totalGPUs) * 100

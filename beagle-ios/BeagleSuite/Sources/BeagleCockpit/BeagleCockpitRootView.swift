@@ -103,6 +103,9 @@ struct RootView: View {
         }
 
         let authReady = await BeagleClient.shared.ensureAuth()
+        if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("--selftest") }) {
+            Task { @MainActor in await SelfTest.run(ProcessInfo.processInfo.arguments) }
+        }
         startPhysiomeRealtimeSync()
         async let catalogTask: () = catalog.refresh()
         async let cognitiveTask: () = cognitive.refresh()

@@ -200,6 +200,28 @@ public struct HPCJob: Codable, Sendable, Identifiable {
     public let endTime: String?
     public let stdout: String?
 
+    public init(
+        jobId: String? = nil,
+        kind: String? = nil,
+        status: String? = nil,
+        nodeList: String? = nil,
+        gpuCount: Int? = nil,
+        submitTime: String? = nil,
+        startTime: String? = nil,
+        endTime: String? = nil,
+        stdout: String? = nil
+    ) {
+        self.jobId = jobId
+        self.kind = kind
+        self.status = status
+        self.nodeList = nodeList
+        self.gpuCount = gpuCount
+        self.submitTime = submitTime
+        self.startTime = startTime
+        self.endTime = endTime
+        self.stdout = stdout
+    }
+
     enum CodingKeys: String, CodingKey {
         case jobId = "job_id"
         case kind, status
@@ -209,10 +231,68 @@ public struct HPCJob: Codable, Sendable, Identifiable {
         case startTime = "start_time"
         case endTime = "end_time"
         case stdout
+        // Live cockpit `/api/jobs/queue` timeline keys (K8s + Slurm)
+        case name, phase, nodes, partition, campaign, project
+        case gpuAllocated = "gpu_allocated"
+        case submittedAt = "submitted_at"
+        case startedAt = "started_at"
+        case completedAt = "completed_at"
     }
 
-    public var isRunning: Bool { status == "running" || status == "pending" }
-    public var isCompleted: Bool { status == "completed" || status == "done" }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func str(_ k: CodingKeys) -> String? { (try? c.decodeIfPresent(String.self, forKey: k)) ?? nil }
+        func int(_ k: CodingKeys) -> Int? { (try? c.decodeIfPresent(Int.self, forKey: k)) ?? nil }
+        jobId = str(.jobId) ?? int(.jobId).map(String.init) ?? str(.name)
+        kind = str(.kind) ?? str(.name) ?? str(.campaign) ?? str(.project)
+        status = (str(.status) ?? str(.phase))?.lowercased()
+        nodeList = str(.nodeList) ?? str(.nodes) ?? str(.partition)
+        gpuCount = int(.gpuCount) ?? int(.gpuAllocated)
+        submitTime = str(.submitTime) ?? str(.submittedAt)
+        startTime = str(.startTime) ?? str(.startedAt)
+        endTime = str(.endTime) ?? str(.completedAt)
+        stdout = str(.stdout)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(jobId, forKey: .jobId)
+        try c.encodeIfPresent(kind, forKey: .kind)
+        try c.encodeIfPresent(status, forKey: .status)
+        try c.encodeIfPresent(nodeList, forKey: .nodeList)
+        try c.encodeIfPresent(gpuCount, forKey: .gpuCount)
+        try c.encodeIfPresent(submitTime, forKey: .submitTime)
+        try c.encodeIfPresent(startTime, forKey: .startTime)
+        try c.encodeIfPresent(endTime, forKey: .endTime)
+        try c.encodeIfPresent(stdout, forKey: .stdout)
+    }
+
+    public var isRunning: Bool {
+        switch status?.lowercased() {
+        case "running", "pending", "configuring", "completing":
+            return true
+        default:
+            return false
+        }
+    }
+
+    public var isCompleted: Bool {
+        switch status?.lowercased() {
+        case "completed", "succeeded", "done":
+            return true
+        default:
+            return false
+        }
+    }
+
+    public var isFailed: Bool {
+        switch status?.lowercased() {
+        case "failed", "cancelled", "timeout", "out_of_memory", "node_fail":
+            return true
+        default:
+            return false
+        }
+    }
 }
 
 public struct HPCJobQueue: Codable, Sendable {
@@ -220,12 +300,64 @@ public struct HPCJobQueue: Codable, Sendable {
     public let totalGPUs: Int?
     public let allocatedGPUs: Int?
     public let generatedAt: String?
+    /// `false` when the cockpit cannot reach Slurm — an empty Slurm slice does not prove an idle queue.
+    public let slurmAvailable: Bool?
+
+    public init(
+        jobs: [HPCJob]?,
+        totalGPUs: Int?,
+        allocatedGPUs: Int?,
+        generatedAt: String?,
+        slurmAvailable: Bool? = nil
+    ) {
+        self.jobs = jobs
+        self.totalGPUs = totalGPUs
+        self.allocatedGPUs = allocatedGPUs
+        self.generatedAt = generatedAt
+        self.slurmAvailable = slurmAvailable
+    }
 
     enum CodingKeys: String, CodingKey {
         case jobs
         case totalGPUs = "total_gpus"
         case allocatedGPUs = "allocated_gpus"
         case generatedAt = "generated_at"
+        case generatedAtCamel = "generatedAt"
+        case summary
+        case timeline
+    }
+
+    /// Live `GET /api/jobs/queue` shape from `project-cockpit/server/queue-routes.mjs`:
+    /// `{ generatedAt, summary: { gpu_allocated, slurm_available, ... }, timeline, queues }`.
+    /// Legacy `{ jobs, total_gpus, allocated_gpus, generated_at }` remains accepted.
+    private struct Summary: Codable, Sendable {
+        let gpuAllocated: Int?
+        let slurmAvailable: Bool?
+        enum CodingKeys: String, CodingKey {
+            case gpuAllocated = "gpu_allocated"
+            case slurmAvailable = "slurm_available"
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let summary = (try? c.decodeIfPresent(Summary.self, forKey: .summary)) ?? nil
+        jobs = ((try? c.decodeIfPresent([HPCJob].self, forKey: .jobs)) ?? nil)
+            ?? ((try? c.decodeIfPresent([HPCJob].self, forKey: .timeline)) ?? nil)
+        totalGPUs = (try? c.decodeIfPresent(Int.self, forKey: .totalGPUs)) ?? nil
+        allocatedGPUs = ((try? c.decodeIfPresent(Int.self, forKey: .allocatedGPUs)) ?? nil)
+            ?? summary?.gpuAllocated
+        generatedAt = ((try? c.decodeIfPresent(String.self, forKey: .generatedAt)) ?? nil)
+            ?? ((try? c.decodeIfPresent(String.self, forKey: .generatedAtCamel)) ?? nil)
+        slurmAvailable = summary?.slurmAvailable
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(jobs, forKey: .jobs)
+        try c.encodeIfPresent(totalGPUs, forKey: .totalGPUs)
+        try c.encodeIfPresent(allocatedGPUs, forKey: .allocatedGPUs)
+        try c.encodeIfPresent(generatedAt, forKey: .generatedAt)
     }
 }
 
