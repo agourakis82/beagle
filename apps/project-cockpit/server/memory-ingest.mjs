@@ -193,7 +193,7 @@ export function declaradoValido(stateOccurredAt, clientTime, janelaDias = 7) {
   return new Date(d).toISOString();
 }
 
-export async function ingestPersonalTurn({ sessionId, userText, assistantText, clientTime, timezone, stateOccurredAt, stateAnchor } = {}, deps = {}) {
+export async function ingestPersonalTurn({ sessionId, turnId, userText, assistantText, clientTime, timezone, stateOccurredAt, stateAnchor } = {}, deps = {}) {
   const {
     baseUrl = process.env.BEAGLE_INTERNAL_URL || "http://beagle-core.beagle.svc.cluster.local:8080",
     routerUrl = process.env.PROJECT_COCKPIT_LITELLM_ROUTER_URL || "http://router.llm-router.svc.cluster.local:4000",
@@ -240,7 +240,7 @@ export async function ingestPersonalTurn({ sessionId, userText, assistantText, c
           // assistente não é um estado dele, e carimbá-lo igual criaria um segundo "relato" no
           // mesmo instante que nunca foi feito.
           prov_confidence: 1.0, occurred_at: estadoEm || occurredAt,
-          metadata: { space: "personal", session_id: sid, role: "user",
+          metadata: { space: "personal", session_id: sid, turn_id: clean(turnId) || undefined, role: "user",
                       standalone: clean(assistantText) ? undefined : true,
                       // A MARCA é o que faz o instante valer como DECLARADO lá na frente. Sem
                       // ela o memory-pg não distingue esta hora da que ele mesmo carimba, e o
@@ -257,7 +257,7 @@ export async function ingestPersonalTurn({ sessionId, userText, assistantText, c
       const assistant = await captureFn(
         { source_type: "ConversationPassage", content: a, prov_actor: "model_generated",
           prov_surface: "companion-ios", occurred_at: occurredAt,
-          metadata: { space: "personal", session_id: sid, role: "assistant" } },
+          metadata: { space: "personal", session_id: sid, turn_id: clean(turnId) || undefined, role: "assistant" } },
         capDeps,
       );
       if (typeof assistant?.id !== "string" || !assistant.id) {
@@ -278,7 +278,7 @@ export async function ingestPersonalTurn({ sessionId, userText, assistantText, c
           { source_type: "MemoryAtom", content: atom, prov_actor: "model_distilled",
             prov_surface: "companion-ios", occurred_at: occurredAt,
             prov_derived_from: userId ? [userId] : [],
-            metadata: { space: "personal", session_id: sid, kind: "distill" } },
+            metadata: { space: "personal", session_id: sid, turn_id: clean(turnId) || undefined, kind: "distill" } },
           capDeps,
         );
       }

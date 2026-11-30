@@ -46,6 +46,7 @@ const SYNTHESIS_MODEL =
   process.env.PROJECT_COCKPIT_PERSONAL_VOICE_MODEL ||
   "claude-sonnet-5";
 import { ingestPersonalTurn, handleIngestRequest, captureProvenanced } from "./memory-ingest.mjs";
+import { readOriginalUserTurn, capturePersonalChatTurn } from "./chat-user-turn.mjs";
 import { buildTemporalContext, formatAgora, stampMemories, filterTrustedMemories, resolveTimezone } from "./temporal-context.mjs";
 import { appendScratchpadEntry, buildScratchpadEntry } from "./scratchpad-routes.mjs";
 import { falar } from "./voice-mouth.mjs";
@@ -913,6 +914,7 @@ async function completeChatRequest(req, deps, options = {}) {
     throw contractFailure(ErrorCode.BAD_REQUEST, "prompt is required");
   }
 
+  readOriginalUserTurn(req.body); // Validate provenance before invoking the model.
   const system = cleanString(req.body?.system);
   const requiresMath =
     req.body?.requires_math === true || req.body?.requiresMath === true;
@@ -1357,15 +1359,8 @@ async function completeChatRequest(req, deps, options = {}) {
       }
     };
     if (chatSpace === "personal" && !ehSonda) {
-      ingestPersonalTurn({
-        sessionId: cleanString(req.body?.session_id || req.body?.sessionId),
-        userText: prompt,
-        assistantText: deepThinkResult.text,
-        clientTime: cleanString(req.body?.clientTime),
-        timezone: cleanString(req.body?.timezone),
-        stateOccurredAt: cleanString(req.body?.state_occurred_at),
-        stateAnchor: cleanString(req.body?.state_anchor),
-      }, { tokenFn: fetchOperatorToken }).catch(() => {});
+      capturePersonalChatTurn(req.body, deepThinkResult.text,
+        { tokenFn: fetchOperatorToken }).catch(() => {});
     }
   } else if (chatSpace === "personal") {
     appliedDiscussionProfile = "personal-ensemble";
@@ -1386,15 +1381,9 @@ async function completeChatRequest(req, deps, options = {}) {
     //
     // `ehSonda` corta aqui: uma sonda de saúde não é um turno dele. Ver o comentário longo
     // na declaração de `ehSonda`.
-    if (!ehSonda) ingestPersonalTurn({
-      sessionId: cleanString(req.body?.session_id || req.body?.sessionId),
-      userText: prompt,
-      assistantText: cleanString(result?.payload?.text || result?.payload?.answer || result?.payload?.response),
-      clientTime: cleanString(req.body?.clientTime),
-      timezone: cleanString(req.body?.timezone),
-      stateOccurredAt: cleanString(req.body?.state_occurred_at),
-      stateAnchor: cleanString(req.body?.state_anchor),
-    }, { tokenFn: fetchOperatorToken }).catch(() => {});
+    if (!ehSonda) capturePersonalChatTurn(req.body,
+      cleanString(result?.payload?.text || result?.payload?.answer || result?.payload?.response),
+      { tokenFn: fetchOperatorToken }).catch(() => {});
   } else {
   const subscriptionProfile = normalizeSubscriptionDiscussionProfile(effectiveDiscussionProfile);
   const cheapProviderProfile = normalizeCheapDiscussionProfile(effectiveDiscussionProfile);
