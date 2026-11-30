@@ -1,14 +1,31 @@
 # SOTA Reality Gap 2026
 
-Last checked: 2026-05-25 13:47 America/Sao_Paulo
+Last checked: 2026-11-30 09:55 America/Sao_Paulo (`Phases 1–8 Live Baseline`)
 
-This note is the honest gap map between the live Darwin/Sounio lab and a
-credible 2026 AI/HPC supercomputing posture.
+This note tracks the live Darwin/Sounio cluster posture against 2026 AI/HPC supercomputing standards.
+Most May 2026 operational gaps have now been closed (`Doctor verdict: SOTA READINESS GREEN`), leaving primarily controller-level abstractions below.
 
-The cluster is useful and operational. It is not yet fully SOTA. Treat this as
-the operator backlog, not as a marketing label.
+## Live baseline (2026-11-30)
 
-## Live baseline
+Verified live on 2026-11-30 (`Phases 1–8`):
+
+- **Kubernetes nodes:** `8/8 Ready` (`7` schedulable workers; `t560-proxmox` intentionally `Ready,SchedulingDisabled` / Slurm `drain*` for faulty `DIMM B1` + `/dev/sde` physical swap, software-isolated via `memmap` + `AllowedMemoryNodes=0`)
+- **Kubernetes version:** `v1.35.5`
+- **Slurm controller (`slurm-pilot`, Slurm `25.11`):** `UP`, externalized MariaDB (`slurmdbd-mariadb-ext.darwin.lan`) with `t560` rollback + CephFS backup mirror
+- **Slurm partitions & `7` active workers (`OverSubscribe=NO`, `MpiDefault=pmix`, `MEMLOCK=unlimited`, RAM `tmpfs` `/dev/shm` `8–32 GiB`, NVMe `/scratch`, `TaskProlog=/usr/local/bin/darwin-task-prolog.sh`):**
+  - `cpu-hpc`: `dl380-dl380-proxmox`, `dl380p-dl380p-proxmox`, `gpuorangefs-multi-r740-proxmox` (heavy CPU & `sounio-forge` default)
+  - `gpu-orangefs`: `gpuorangefs-5860-proxmox` (`gpu:rtx4000ada:1`), `gpuorangefs-r770-proxmox` (`gpu:l4:1`), `gpuorangefs-multi-r740-proxmox` (`gpu:a5000:1,gpu:quadro_rtx_8000:1`), `gpuorangefs-multi-spark-8e54` & `gpuorangefs-multi-spark-3c59` (`gpu:gb10:1`)
+  - `spark-pair`: `spark-8e54` + `spark-3c59` (ARM64 Grace Blackwell, `200G` RoCE `rocep1s0f1` measured `109.02 Gb/s` peak RDMA, native `gcc 13.3.0`/`ib_write_bw`/`numactl`)
+  - `fpga`: `dl380-dl380-proxmox` (`gpu:radeon:1,fpga:u250:1`, XRT `2.23.0` on `OnDelete` awaiting active job `23647`)
+- **Accelerator & contention safety:** `ops/gpu-lease status` tracks all `6` accelerator nodes (`7` accelerators), and Slurm `Prolog` (`prolog-90-dcgm.sh`) enforces `[GPU-GUARD]` (`> 4096 MiB` VRAM refuses conflicting Slurm GPU jobs against `r740` K8s inference / `spark-3c59` host `VLLM::EngineCore`)
+- **Kueue (`ClusterQueue/sounio-hpc`):** expanded to full cluster (`cpu-any: 384/1024Gi`, `gpu-any: 6/6000`, plus all `10` `ResourceFlavor`s: `cpu-any`, `cpu-batch-r770`, `cpu-tas`, `gpu-any`, `gpu-l4`, `gpu-rtx-4000-ada`, `gpu-rtx-a5000`, `gpu-quadro-rtx-8000`, `gpu-gb10`, `fpga-u250`)
+- **RDMA / Fabric:** `10.210.0.0/24` MTU-9000 RoCE mesh (`21.84 Gbps`, `0%` loss) + Spark `rocep1s0f1` (`109.02 Gb/s` peak RDMA) + `MEMLOCK=unlimited`
+- **Shared Storage:** real `4.5 TiB` kernel `ceph` `/orangefs/training` (`58%` used, `2.0 TiB` free) mounted across **7/7 active `slurmd` workers** + host `/var/lib/cephfs-slurm/training`; legacy `933G` `pvfs2` retired
+- **Doctors & Self-Heal:** `sota-readiness-doctor.sh` -> **`SOTA READINESS GREEN`**, `CronJob/clusterops-health-watch` -> **`status: "OK"`** (`alert_count: 0`, global `worker_cephfs` + Spark ARM64 toolchain self-heal)
+
+---
+
+## Historical May 2026 Baseline (Retained for Reference)
 
 Verified live on 2026-05-25:
 

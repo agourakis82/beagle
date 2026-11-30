@@ -5,10 +5,20 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=/home/devsounio/beagle/k8s/hpc-sota/slurm-pilot/scripts/lib-kubeconfig.sh
 source "${SCRIPT_DIR}/lib-kubeconfig.sh"
 
+default_slurm_node_name() {
+  case "$1" in
+    r740-proxmox|spark-8e54|spark-3c59) printf 'gpuorangefs-multi-%s\n' "$1" ;;
+    dl380-proxmox)  printf 'dl380-dl380-proxmox\n' ;;
+    dl380p-proxmox) printf 'dl380p-dl380p-proxmox\n' ;;
+    t560-proxmox)   printf 'cpuops-t560-proxmox\n' ;;
+    *)              printf 'gpuorangefs-%s\n' "$1" ;;
+  esac
+}
+
 KUBECTL_BIN="${KUBECTL_BIN:-kubectl}"
 NS="${NS:-slurm-pilot}"
 NODE="${NODE:-${1:-}}"
-SLURM_NODE_NAME="${SLURM_NODE_NAME:-gpuorangefs-${NODE}}"
+SLURM_NODE_NAME="${SLURM_NODE_NAME:-$(default_slurm_node_name "${NODE}")}"
 FORCE_REPAIR="${FORCE_REPAIR:-0}"
 
 usage() {
@@ -46,7 +56,7 @@ resolve_login_pod() {
 
 worker_pod_name() {
   ${KUBECTL_BIN} -n "${NS}" get pods \
-    -l app.kubernetes.io/instance=slurm-pilot-worker-gpuorangefs,app.kubernetes.io/name=slurmd \
+    -l app.kubernetes.io/name=slurmd \
     --field-selector "spec.nodeName=${NODE}" \
     -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true
 }

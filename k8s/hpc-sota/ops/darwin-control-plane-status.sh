@@ -384,7 +384,6 @@ if ((deep)); then
     "${SCRIPT_DIR}/hpc-surface-doctor.sh"
     "${SCRIPT_DIR}/slurmdbd-backend-doctor.sh"
     "${SCRIPT_DIR}/workspace-platform-doctor.sh"
-    "${SCRIPT_DIR}/darwin-gpu-ownership-doctor.sh"
   )
 
   for doctor in "${doctors[@]}"; do

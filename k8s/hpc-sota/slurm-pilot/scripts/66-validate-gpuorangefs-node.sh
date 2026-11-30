@@ -8,10 +8,20 @@ if [[ -z "${KUBECONFIG_PATH:-}" ]]; then
     KUBECONFIG_PATH="/etc/kubernetes/admin.conf"
   fi
 fi
+default_slurm_node_name() {
+  case "$1" in
+    r740-proxmox|spark-8e54|spark-3c59) printf 'gpuorangefs-multi-%s\n' "$1" ;;
+    dl380-proxmox)  printf 'dl380-dl380-proxmox\n' ;;
+    dl380p-proxmox) printf 'dl380p-dl380p-proxmox\n' ;;
+    t560-proxmox)   printf 'cpuops-t560-proxmox\n' ;;
+    *)              printf 'gpuorangefs-%s\n' "$1" ;;
+  esac
+}
+
 NS="${NS:-slurm-pilot}"
 TARGET_NODE="${TARGET_NODE:-r770-proxmox}"
 PARTITION="${PARTITION:-gpu-orangefs}"
-SLURM_NODE_NAME="${SLURM_NODE_NAME:-gpuorangefs-${TARGET_NODE}}"
+SLURM_NODE_NAME="${SLURM_NODE_NAME:-$(default_slurm_node_name "${TARGET_NODE}")}"
 LOGIN_POD="${LOGIN_POD:-}"
 NETCHECK_IMAGE="${NETCHECK_IMAGE:-ghcr.io/slinkyproject/slurmd:25.11-ubuntu24.04}"
 SLURM_SMOKE_TIMEOUT_SEC="${SLURM_SMOKE_TIMEOUT_SEC:-120}"

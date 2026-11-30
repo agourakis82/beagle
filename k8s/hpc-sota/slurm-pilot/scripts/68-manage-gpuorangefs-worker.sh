@@ -64,7 +64,7 @@ clear_admission_id() {
 
 worker_pod_name() {
   ${KUBECTL_BIN} -n "${NS}" get pods \
-    -l app.kubernetes.io/instance=slurm-pilot-worker-gpuorangefs,app.kubernetes.io/name=slurmd \
+    -l app.kubernetes.io/name=slurmd \
     --field-selector "spec.nodeName=${NODE}" \
     -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true
 }

@@ -2,7 +2,15 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-KUBECONFIG_PATH="${KUBECONFIG_PATH:-/etc/kubernetes/admin.conf}"
+if [[ -z "${KUBECONFIG_PATH:-}" ]]; then
+  if [[ -r /etc/kubernetes/admin.conf ]]; then
+    KUBECONFIG_PATH=/etc/kubernetes/admin.conf
+  elif [[ -r "${HOME}/.kube/config" ]]; then
+    KUBECONFIG_PATH="${HOME}/.kube/config"
+  else
+    KUBECONFIG_PATH=/etc/kubernetes/admin.conf
+  fi
+fi
 NAMESPACE="${NAMESPACE:-beagle}"
 JOB_NAME="${JOB_NAME:-orangefs-cuda-pilot}"
 MANIFEST="${MANIFEST:-$ROOT/k8s/job-orangefs-cuda-pilot.yaml}"

@@ -2,9 +2,9 @@
 set -euo pipefail
 
 BASE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PASS="${PASS:?defina PASS no ambiente (nunca no script); prefira chave SSH}"
-T560=root@10.100.100.2
-KUBECONFIG_REMOTE=/etc/kubernetes/admin.conf
+PASS="${PASS:-}"
+T560="${T560:-root@10.100.100.2}"
+KUBECONFIG_REMOTE="${KUBECONFIG_REMOTE:-/etc/kubernetes/admin.conf}"
 MANIFEST="$BASE/k8s/jobset-ddp-training-canary-orangefs.yaml"
 JOBSET="orangefs-train"
 NAMESPACE="beagle"
@@ -25,9 +25,40 @@ cleanup() {
 }
 trap cleanup EXIT
 
+LOCAL_KCTL=()
+if command -v kubectl >/dev/null 2>&1; then
+  if [[ -r "${HOME}/.kube/config" ]] && kubectl --kubeconfig "${HOME}/.kube/config" version --request-timeout=5s >/dev/null 2>&1; then
+    LOCAL_KCTL=(kubectl --kubeconfig "${HOME}/.kube/config")
+  elif kubectl version --request-timeout=5s >/dev/null 2>&1; then
+    LOCAL_KCTL=(kubectl)
+  fi
+fi
+
 remote_k() {
-  sshpass -p "$PASS" ssh -o StrictHostKeyChecking=no "$T560" \
-    "KUBECONFIG=$KUBECONFIG_REMOTE kubectl $*"
+  if [[ "${#LOCAL_KCTL[@]}" -gt 0 ]]; then
+    # shellcheck disable=SC2086
+    "${LOCAL_KCTL[@]}" $*
+  elif ssh -o BatchMode=yes -o ConnectTimeout=5 "$T560" true 2>/dev/null; then
+    ssh "$T560" "KUBECONFIG=$KUBECONFIG_REMOTE kubectl $*"
+  else
+    : "${PASS:?defina PASS no ambiente quando kubectl local e chave SSH estiverem indisponiveis}"
+    sshpass -p "$PASS" ssh -o StrictHostKeyChecking=no "$T560" \
+      "KUBECONFIG=$KUBECONFIG_REMOTE kubectl $*"
+  fi
+}
+
+apply_manifest() {
+  local manifest_file="$1"
+  if [[ "${#LOCAL_KCTL[@]}" -gt 0 ]]; then
+    "${LOCAL_KCTL[@]}" apply -f "$manifest_file"
+  elif ssh -o BatchMode=yes -o ConnectTimeout=5 "$T560" true 2>/dev/null; then
+    scp "$manifest_file" "$T560:/tmp/$(basename "$manifest_file")" >/dev/null
+    ssh "$T560" "KUBECONFIG=$KUBECONFIG_REMOTE kubectl apply -f /tmp/$(basename "$manifest_file")"
+  else
+    : "${PASS:?defina PASS no ambiente quando kubectl local e chave SSH estiverem indisponiveis}"
+    sshpass -p "$PASS" scp -o StrictHostKeyChecking=no "$manifest_file" "$T560:/tmp/$(basename "$manifest_file")" >/dev/null
+    remote_k "apply -f /tmp/$(basename "$manifest_file")"
+  fi
 }
 
 echo "[1/4] label OrangeFS client nodes"
@@ -147,13 +178,12 @@ for replicated_job in jobset["spec"]["replicatedJobs"]:
 with open(dst, "w", encoding="utf-8") as fh:
     yaml.safe_dump_all(docs, fh, sort_keys=False)
 PY
-sshpass -p "$PASS" scp -o StrictHostKeyChecking=no "$TMP_MANIFEST" "$T560:/tmp/jobset-ddp-training-canary-orangefs.yaml" >/dev/null
-remote_k "apply -f /tmp/jobset-ddp-training-canary-orangefs.yaml"
+apply_manifest "$TMP_MANIFEST"
 
 echo "[4/4] current status"
 remote_k "-n $NAMESPACE get jobset $JOBSET -o wide"
 remote_k "-n $NAMESPACE get pods -o wide | egrep '$JOBSET|NAME' || true"
 
 echo "Use these follow-ups:"
-echo "  KUBECONFIG=$KUBECONFIG_REMOTE kubectl -n $NAMESPACE get pods -o wide | grep $JOBSET"
-echo "  KUBECONFIG=$KUBECONFIG_REMOTE kubectl -n $NAMESPACE logs <pod-name>"
+echo "  kubectl -n $NAMESPACE get pods -o wide | grep $JOBSET"
+echo "  kubectl -n $NAMESPACE logs <pod-name>"

@@ -1,6 +1,8 @@
 # SOTA Cluster Architecture 2026
 
-Updated: 2026-05-25 12:44 UTC / 2026-05-25 09:44 America/Sao_Paulo
+Updated: 2026-11-30 12:55 UTC / 2026-11-30 09:55 America/Sao_Paulo (`Phases 1–8 Live`)
+
+> **2026-11-30 Live Baseline Addendum (`OBSERVED`):** The cluster has expanded beyond the May 2026 3-GPU / `933G` PVFS2 baseline below to **`8/8` K8s nodes** (`7` schedulable, `t560` hardware-drained), **`7` active Slurm workers** (`dl380`, `dl380p`, `5860`, `r770`, `r740`, `spark-8e54`, `spark-3c59`), **`7` accelerator domains** (`[GPU_RESOURCE_DOMAINS.yaml](/home/devsounio/beagle/k8s/hpc-sota/GPU_RESOURCE_DOMAINS.yaml)` with Typed GRES & `[GPU-GUARD]`), **`4.5 TiB` kernel `ceph` `/orangefs/training` on all `7/7` active workers**, genuine RAM `tmpfs` `/dev/shm` (`8–32 GiB`), `MEMLOCK=unlimited`, `109.02 Gb/s` Spark RDMA + `10.210.0.0/24` MTU-9000 RoCE mesh, and expanded Kueue `ClusterQueue/sounio-hpc` (`cpu-any: 384/1024Gi`, `gpu-any: 6/6000`, `10` `ResourceFlavor`s). See [AGENT_BOOTSTRAP.md](/home/devsounio/beagle/k8s/hpc-sota/AGENT_BOOTSTRAP.md) and [STATE.md](/home/devsounio/projects/cluster-ops/STATE.md) for current live inventory; the May 2026 section below is preserved as architectural rationale.
 
 This is the operator-facing architecture note for the Darwin/Sounio cluster.
 It compares the current lab against 2026 SOTA supercomputing and AI-factory

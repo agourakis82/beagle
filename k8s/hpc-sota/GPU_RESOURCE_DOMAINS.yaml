@@ -1,5 +1,5 @@
 schema: darwin.gpu_resource_domains.v1
-updated_at: "2026-05-25T02:40:00Z"
+updated_at: "2026-11-30T12:55:00Z"
 authority:
   live_state:
     - /home/devsounio/beagle/k8s/hpc-sota/ops/gpu-lease status
@@ -7,15 +7,29 @@ authority:
   slurm_admission:
     script: /home/devsounio/beagle/k8s/hpc-sota/slurm-pilot/scripts/68-manage-gpuorangefs-worker.sh
     label: sounio.dev/slurm-worker-gpuorangefs
-  kueue_scope: kubernetes-workloads-only
+  slurm_prolog_guard: prolog-90-dcgm.sh ([GPU-GUARD] > 4096 MiB VRAM blocks conflicting Slurm GPU allocation)
+  kueue_scope: kubernetes-workloads-only (ClusterQueue/sounio-hpc)
 domains:
   - name: domain/r740-a5000
     node: r740-proxmox
-    slurm_node: gpuorangefs-r740-proxmox
+    slurm_node: gpuorangefs-multi-r740-proxmox
     gpu_model: NVIDIA RTX A5000
     gpu_count: 1
+    slurm_gres: gpu:a5000:1
+    numa_node: 0
     kueue_resource_flavor: gpu-rtx-a5000
-    preferred_serving_deployment: sglang-serving
+    preferred_serving_deployment: llamacpp-coder-a5000
+    default_batch_partition: gpu-orangefs
+    current_policy: exclusive-batch-or-serving
+  - name: domain/r740-quadro-rtx-8000
+    node: r740-proxmox
+    slurm_node: gpuorangefs-multi-r740-proxmox
+    gpu_model: NVIDIA Quadro RTX 8000
+    gpu_count: 1
+    slurm_gres: gpu:quadro_rtx_8000:1
+    numa_node: 1
+    kueue_resource_flavor: gpu-quadro-rtx-8000
+    preferred_serving_deployment: vllm-r1-rtx8000/llamacpp-prover
     default_batch_partition: gpu-orangefs
     current_policy: exclusive-batch-or-serving
   - name: domain/r770-l4
@@ -23,6 +37,8 @@ domains:
     slurm_node: gpuorangefs-r770-proxmox
     gpu_model: NVIDIA L4
     gpu_count: 1
+    slurm_gres: gpu:l4:1
+    numa_node: 1
     kueue_resource_flavor: gpu-l4
     preferred_serving_deployment: ""
     default_batch_partition: gpu-orangefs
@@ -32,12 +48,47 @@ domains:
     slurm_node: gpuorangefs-5860-proxmox
     gpu_model: NVIDIA RTX 4000 Ada
     gpu_count: 1
+    slurm_gres: gpu:rtx4000ada:1
+    numa_node: 0
     kueue_resource_flavor: gpu-rtx-4000-ada
     preferred_serving_deployment: ssm-probe-serving
     default_batch_partition: gpu-orangefs
     current_policy: exclusive-batch-or-serving
+  - name: domain/spark-8e54-gb10
+    node: spark-8e54
+    slurm_node: gpuorangefs-multi-spark-8e54
+    gpu_model: NVIDIA GB10
+    gpu_count: 1
+    slurm_gres: gpu:gb10:1
+    numa_node: 0
+    kueue_resource_flavor: gpu-gb10
+    preferred_serving_deployment: ""
+    default_batch_partition: spark-pair
+    current_policy: exclusive-batch
+  - name: domain/spark-3c59-gb10
+    node: spark-3c59
+    slurm_node: gpuorangefs-multi-spark-3c59
+    gpu_model: NVIDIA GB10
+    gpu_count: 1
+    slurm_gres: gpu:gb10:1
+    numa_node: 0
+    kueue_resource_flavor: gpu-gb10
+    preferred_serving_deployment: host-vllm
+    default_batch_partition: spark-pair
+    current_policy: exclusive-batch-or-serving
+  - name: domain/dl380-radeon-u250
+    node: dl380-proxmox
+    slurm_node: dl380-dl380-proxmox
+    gpu_model: AMD Radeon + Xilinx Alveo U250
+    gpu_count: 1
+    slurm_gres: gpu:radeon:1,fpga:u250:1
+    numa_node: 1
+    kueue_resource_flavor: fpga-u250
+    preferred_serving_deployment: ""
+    default_batch_partition: fpga
+    current_policy: batch-plus-fpga
 future_controller_contract:
-  - A GPU domain has exactly one active owner: batch, serving, shared-inference, maintenance, or quarantine.
+  - A GPU/accelerator domain has exactly one active owner: batch, serving, shared-inference, maintenance, or quarantine.
   - Kubernetes DRA and Kueue may describe and admit Kubernetes workloads for a domain.
-  - Slurm remains the accounting and execution authority for Slurm jobs.
+  - Slurm remains the accounting and execution authority for Slurm jobs (`[GPU-GUARD]` enforces runtime contention safety).
   - Cross-plane ownership changes must go through gpu-lease and then Action Ledger when exposed in Cockpit.

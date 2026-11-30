@@ -100,11 +100,11 @@ spec:
             type: File
         - name: datasets
           hostPath:
-            path: /var/lib/orangefs-lab/client-runtime/mnt/training-orangefs/datasets
+            path: /var/lib/cephfs-slurm/training/datasets
             type: DirectoryOrCreate
         - name: checkpoints
           hostPath:
-            path: /var/lib/orangefs-lab/client-runtime/mnt/training-orangefs/checkpoints
+            path: /var/lib/cephfs-slurm/training/checkpoints
             type: DirectoryOrCreate
         - name: scratch
           emptyDir: {}
