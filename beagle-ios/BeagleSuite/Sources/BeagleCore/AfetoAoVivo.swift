@@ -61,14 +61,21 @@ public enum AfetoAoVivo {
     }
 
     /// Puro: o que vai para o servidor a partir de um registro e de um instante.
-    nonisolated static func campos(_ afeto: AfetoDoMomento?, agora: Date) -> [String: any Sendable] {
+    ///
+    /// O rótulo vai LIMPO (só as palavras dele) e só se registrado no mesmo dia do calendário:
+    /// o chão do servidor o mostra a ELE como `Vi que você mesmo se registrou "<rótulo>" hoje.`,
+    /// então nem sufixo de horário nem um "hoje" falso depois da meia-noite.
+    nonisolated static func campos(_ afeto: AfetoDoMomento?, agora: Date,
+                                   calendario: Calendar = .current) -> [String: any Sendable] {
         guard let afeto else { return [:] }
         var out: [String: any Sendable] = [:]
 
         if let quando = afeto.registradoEm, agora.timeIntervalSince(quando) >= 0,
            agora.timeIntervalSince(quando) <= janelaAfeto {
             if let v = afeto.valence { out["state_of_mind"] = v }
-            if let rotulo = rotuloParaFala(afeto, agora: agora) { out["state_of_mind_label"] = rotulo }
+            if calendario.isDate(quando, inSameDayAs: agora), let rotulo = rotuloParaFala(afeto) {
+                out["state_of_mind_label"] = rotulo
+            }
         }
 
         if let bpm = afeto.batimentoBpm, let quando = afeto.batimentoEm,
@@ -79,17 +86,10 @@ public enum AfetoAoVivo {
         return out
     }
 
-    /// "ansioso, estressado (emoção registrada há 2 h)" — os rótulos em pt-BR, na ordem dele.
-    nonisolated static func rotuloParaFala(_ afeto: AfetoDoMomento, agora: Date) -> String? {
+    /// "ansioso, estressado" — os rótulos em pt-BR, na ordem dele, sem nada acrescentado.
+    nonisolated static func rotuloParaFala(_ afeto: AfetoDoMomento) -> String? {
         let nomes = afeto.rotulos.compactMap { rotulosPT[$0.lowercased()] }
-        guard !nomes.isEmpty else { return nil }
-        var texto = nomes.joined(separator: ", ")
-        if let quando = afeto.registradoEm {
-            let minutos = max(0, Int(agora.timeIntervalSince(quando) / 60))
-            let ha = minutos < 60 ? "há \(max(1, minutos)) min" : "há \(minutos / 60) h"
-            texto += " (\(afeto.humorDoDia ? "humor do dia registrado" : "emoção registrada") \(ha))"
-        }
-        return texto
+        return nomes.isEmpty ? nil : nomes.joined(separator: ", ")
     }
 
     /// Os 38 rótulos de HKStateOfMind.Label (SDK iOS 27), em pt-BR.
