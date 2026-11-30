@@ -1,3 +1,5 @@
+import { effectiveTrustSQL, observationEvidenceSQL, effectiveOccurredSQL } from "./observation-recall.mjs";
+
 // retrieve.mjs — Phase 2, Task 2.1: hybrid dense + BM25 retrieval with
 // Reciprocal Rank Fusion (RRF) + a recency prior.
 //
@@ -87,7 +89,7 @@ WITH dense AS (
   JOIN chunks c ON c.id = e.chunk_id
   JOIN records r ON r.id = c.record_id
   WHERE e.is_current
-    AND (NOT $10::bool OR COALESCE(r.trust_tier, 'unverified') <> 'unverified')
+    AND (NOT $10::bool OR ${effectiveTrustSQL('r')} <> 'unverified')
   ORDER BY e.embedding <=> $1::halfvec ASC
   LIMIT $3
 ),
@@ -101,7 +103,7 @@ bm25 AS (
   -- trailing "?", etc.). match() treats the input as analyzed terms, so any user
   -- text is safe and still scored/ranked by BM25.
   WHERE c.id @@@ paradedb.match('text', $2)
-    AND (NOT $10::bool OR COALESCE(r2.trust_tier, 'unverified') <> 'unverified')
+    AND (NOT $10::bool OR ${effectiveTrustSQL('r2')} <> 'unverified')
   ORDER BY paradedb.score(c.id) DESC
   LIMIT $3
 ),
@@ -122,12 +124,14 @@ scored AS (
     c.text,
     f.dense_rank,
     f.bm25_rank,
-    r.occurred_at,
-    r.trust_tier,
+    ${effectiveOccurredSQL("r")} AS occurred_at,
+    ${effectiveTrustSQL("r")} AS trust_tier,
+    r.prov_actor AS original_actor,
+    ${observationEvidenceSQL("r")} AS provenance_observations,
     (f.rrf / $5) AS rrf_norm,
     power(
       0.5,
-      EXTRACT(EPOCH FROM (now() - COALESCE(r.occurred_at, r.created_at)))
+      EXTRACT(EPOCH FROM (now() - COALESCE(${effectiveOccurredSQL("r")}, r.created_at)))
         / 86400.0
         / CASE r.decay_class WHEN 'tasks' THEN $8::float ELSE $7::float END
     ) AS recency
@@ -136,7 +140,7 @@ scored AS (
   JOIN records r ON r.id = c.record_id
 )
 SELECT
-  chunk_id, record_id, text, dense_rank, bm25_rank, occurred_at, trust_tier,
+  chunk_id, record_id, text, dense_rank, bm25_rank, occurred_at, trust_tier, original_actor, provenance_observations,
   ($6::float * rrf_norm + (1 - $6::float) * recency) AS score
 FROM scored
 ORDER BY score DESC, chunk_id
@@ -169,6 +173,8 @@ LIMIT $9;
       bm25_rank: row.bm25_rank == null ? null : Number(row.bm25_rank),
       occurred_at: row.occurred_at,
       trust_tier: row.trust_tier,
+      original_actor: row.original_actor,
+      provenance_observations: row.provenance_observations,
     }));
   } catch (err) {
     await client.query("ROLLBACK");

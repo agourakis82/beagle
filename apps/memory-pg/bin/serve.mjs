@@ -244,6 +244,8 @@ export function createApp(deps) {
           occurred_at: c.occurred_at ?? null,
           source: c.source ?? "chunk",
           trust_tier: c.trust_tier ?? null,
+          original_actor: c.original_actor ?? null,
+          provenance_observations: c.provenance_observations ?? [],
         })),
         { floor: rerankFloor },
       );
@@ -310,7 +312,7 @@ export function createApp(deps) {
         prov_confidence: typeof b.prov_confidence === "number" ? b.prov_confidence : null,
       };
       const [out] = await captureFn([rec]);
-      res.json({ id: out.id, created: out.created });
+      res.json({ id: out.id, observation_id: out.observation_id, created: out.created });
     } catch (e) {
       res.status(500).json({ error: String(e?.message || e) });
     }

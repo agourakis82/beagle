@@ -3,7 +3,7 @@
 // `captureRecord` writes a record + its chunks + a pending_embeddings queue row
 // in ONE transaction. This is the ACID core that replaces the corruption-prone
 // JSONL append: concurrent captures can never produce partial/interleaved rows,
-// and re-capturing identical content is a no-op (idempotent on content_sha256).
+// Content is deduplicated on content_sha256; source events have separate receipts.
 
 import crypto from "node:crypto";
 import { chunkText } from "./chunk.mjs";
@@ -62,8 +62,31 @@ export function contentSha256(content) {
  *   privacy_class?: string,
  *   decay_class?: string,
  * }} rec
- * @returns {Promise<{id: string, created: boolean, chunk_count: number}>}
+ * @returns {Promise<{id: string, observation_id: string, created: boolean, chunk_count: number}>}
  */
+// A retry of the same source event returns its receipt. A different speaker,
+// surface, session, turn or derivation is a different observation of the content.
+async function captureObservation(client, id, rec) {
+  const metadata = rec.metadata;
+  const time = rec.occurred_at == null ? null : new Date(rec.occurred_at).toISOString();
+  const key = sha256hex(JSON.stringify([
+    id, rec.source_type, rec.prov_actor, rec.prov_surface,
+    metadata.session_id ?? null, metadata.role ?? null,
+    metadata.turn_id || time, [...rec.prov_derived_from].sort(),
+  ]));
+  const params = [id, key, rec.source_type, rec.prov_actor, rec.prov_surface,
+    rec.prov_derived_from, rec.prov_confidence, rec.prov_orphan, time, JSON.stringify(metadata)];
+  const result = await client.query(`INSERT INTO capture_observations
+    (record_id, observation_sha256, source_type, prov_actor, prov_surface,
+     prov_derived_from, prov_confidence, prov_orphan, occurred_at, metadata, trust_tier)
+    VALUES ($1,$2,$3,$4,$5,$6::uuid[],$7,$8,$9,$10::jsonb,
+      CASE WHEN NOT $8 AND $4 IN ('user_stated','external_import','model_distilled')
+        THEN 'claimed' ELSE 'unverified' END)
+    ON CONFLICT (observation_sha256) DO NOTHING RETURNING id`, params);
+  if (result.rowCount) return result.rows[0].id;
+  return (await client.query('SELECT id FROM capture_observations WHERE observation_sha256=$1', [key])).rows[0].id;
+}
+
 export async function captureRecord(pool, rec) {
   const {
     source_type,
@@ -112,7 +135,9 @@ export async function captureRecord(pool, rec) {
         const anc = await client.query(
           `SELECT 1 FROM records
             WHERE id = ANY($1::uuid[])
-              AND prov_actor IN ('user_stated', 'external_import')
+              AND (prov_actor IN ('user_stated', 'external_import') OR EXISTS (
+                SELECT 1 FROM capture_observations o WHERE o.record_id=records.id
+                  AND o.prov_actor IN ('user_stated','external_import') AND NOT o.prov_orphan))
             LIMIT 1`,
           [prov_derived_from],
         );
@@ -141,17 +166,23 @@ export async function captureRecord(pool, rec) {
       ],
     );
 
-    // Duplicate: nothing inserted. Roll back and return the existing id.
+    const observation = { source_type, metadata: safeMetadata, occurred_at,
+      prov_actor, prov_surface, prov_derived_from, prov_confidence, prov_orphan };
+    // Preserve the original row's authorship. A later human assertion gets its
+    // own receipt, even if a model captured identical text first.
     if (ins.rowCount === 0) {
-      await client.query("ROLLBACK");
       const existing = await client.query(
         "SELECT id FROM records WHERE content_sha256 = $1",
         [content_sha256],
       );
-      return { id: existing.rows[0].id, created: false, chunk_count: 0 };
+      const id = existing.rows[0].id;
+      const observation_id = await captureObservation(client, id, observation);
+      await client.query("COMMIT");
+      return { id, observation_id, created: false, chunk_count: 0 };
     }
 
     const id = ins.rows[0].id;
+    const observation_id = await captureObservation(client, id, observation);
     const chunks = chunkText(safeContent);
 
     if (chunks.length > 0) {
@@ -184,7 +215,7 @@ export async function captureRecord(pool, rec) {
     }
 
     await client.query("COMMIT");
-    return { id, created: true, chunk_count: chunks.length };
+    return { id, observation_id, created: true, chunk_count: chunks.length };
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;
