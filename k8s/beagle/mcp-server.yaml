@@ -30,7 +30,7 @@ spec:
           effect: NoSchedule
       containers:
         - name: beagle-mcp-server
-          image: 192.168.3.207:5003/beagle-mcp-server:sounio-workday-mvp-c63a309
+          image: 192.168.3.207:5003/beagle-mcp-server:dreamcycle-d52e1180@sha256:2d8e34e020efae02c5e27e576e54132dd9407bc4998f2022025c488c203a65e7
           imagePullPolicy: Always
           ports:
             - name: http
