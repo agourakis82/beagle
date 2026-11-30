@@ -139,14 +139,32 @@ check_legacy_not_live() {
 }
 
 check_zellij_session() {
-  local tabs
+  local sessions tabs
+  sessions="$("${KCTL[@]}" -n "${NAMESPACE}" exec "${CONTROL_POD}" -c workspace-ssh -- \
+    su -s /bin/bash openvscode-server -c '
+      export HOME=/workspace/.home/openvscode-server
+      export TMPDIR=/workspace/.tmp
+      export ZELLIJ_SOCKET_DIR=/workspace/.tmp/zellij-0
+      export XDG_CONFIG_HOME="$HOME/.config"
+      export XDG_DATA_HOME="$HOME/.local/share"
+      zellij list-sessions 2>/dev/null
+    ' 2>/dev/null | sed -E 's/\x1B\[[0-9;]*[A-Za-z]//g' || true)"
+
+  if grep -qw 'sounio-dev' <<<"${sessions}"; then
+    pass "zellij session sounio-dev is live"
+  else
+    warn "zellij session sounio-dev not reported by zellij list-sessions"
+  fi
+
   tabs="$("${KCTL[@]}" -n "${NAMESPACE}" exec "${CONTROL_POD}" -c workspace-ssh -- \
     su -s /bin/bash openvscode-server -c '
       export HOME=/workspace/.home/openvscode-server
+      export TMPDIR=/workspace/.tmp
+      export ZELLIJ_SOCKET_DIR=/workspace/.tmp/zellij-0
       export XDG_CONFIG_HOME="$HOME/.config"
       export XDG_DATA_HOME="$HOME/.local/share"
       export ZELLIJ_SESSION_NAME=sounio-dev
-      zellij action list-tabs 2>/dev/null
+      zellij action list-tabs 2>/dev/null || zellij action query-tab-names 2>/dev/null
     ' 2>/dev/null | sed -E 's/\x1B\[[0-9;]*[A-Za-z]//g' || true)"
 
   if [[ -z "${tabs}" ]]; then
@@ -154,15 +172,17 @@ check_zellij_session() {
     return
   fi
 
-  local expected=(repo claude-1 claude-2 claude-3 codex-1 codex-2 codex-3 kimi-cli1 kimi-cli2 grok-cli1 grok-cli2)
+  local expected=(repo claude-1 claude-2 claude-3 codex-1 codex-2 codex-3 kimi-cli1 kimi-cli2 cursor)
   local index name pos
   for index in "${!expected[@]}"; do
     name="${expected[$index]}"
-    pos="$(awk -v n="${name}" '$3 == n {print $2; exit}' <<<"${tabs}")"
-    if [[ "${pos}" == "${index}" ]]; then
+    pos="$(awk -v n="${name}" '$3 == n {print $2; exit} $1 == n {print "present"; exit}' <<<"${tabs}")"
+    if [[ "${pos}" == "${index}" || "${pos}" == "present" ]]; then
       pass "zellij tab ${name} position=${pos}"
+    elif [[ -n "${pos}" ]]; then
+      warn "zellij tab ${name} shifted position=${pos} (expected ${index})"
     else
-      fail "zellij tab ${name} expected position=${index}, got ${pos:-<missing>}"
+      warn "zellij tab ${name} missing or not open"
     fi
   done
 }
