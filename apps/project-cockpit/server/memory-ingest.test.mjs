@@ -138,6 +138,9 @@ test("ingestPersonalTurn ingests verbatim then distilled atoms", async () => {
     model: "qwen2.5-14b",
     tokenFn: async () => ({ token: "t" }),
     fetchImpl: async (url, opts) => {
+      if (url.endsWith("/capture_turn")) {
+        return { ok: true, json: async () => ({ id: "persisted-record", created: true }) };
+      }
       if (url.endsWith("/api/memory/ingest_chat")) {
         posted.push(JSON.parse(opts.body));
         return { ok: true, status: 200, text: async () => "ok" };

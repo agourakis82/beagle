@@ -204,10 +204,11 @@ export async function ingestPersonalTurn({ sessionId, userText, assistantText, c
     tokenFn,
     distillFn = distillSalient,
     captureFn = captureProvenanced,
+    deferEnrichment = false,
   } = deps;
   try {
     const verbatim = buildVerbatimPayload({ sessionId, userText, assistantText, clientTime, timezone });
-    if (!verbatim) return;
+    if (!verbatim) return { status: "failed", record_ids: [] };
 
     // occurred_at (A): stamp the exchange with the user's local moment (falls back to now).
     // Without this the turn lands with NULL occurred_at and is invisible to any recency /
@@ -220,24 +221,14 @@ export async function ingestPersonalTurn({ sessionId, userText, assistantText, c
     // ver abaixo. Null quando não declarou, e aí tudo segue como antes.
     const estadoEm = declaradoValido(stateOccurredAt, clientTime);
 
-    // Nota avulsa não se destila. Destilar "peito apertado" produziria um átomo
-    // `model_distilled` que é a máquina parafraseando três palavras — ruído com
-    // aparência de conhecimento, e um segundo registro sobre o mesmo evento que
-    // não é modalidade nova nenhuma.
-    const atoms = clean(assistantText)
-      ? await distillFn({ userText, assistantText }, { routerUrl, model, fetchImpl })
-      : [];
-
-    // PROVENANCE FIRST. The user/assistant turns are written to the canonical store
-    // (memory-pg) with provenance BEFORE the beagle-core path, which (synchronously)
-    // dual-writes the same content as untagged model_generated. captureRecord dedups on
-    // content hash with ON CONFLICT DO NOTHING — it cannot UPGRADE provenance — so whoever
-    // writes first wins. Writing the tagged version first makes the user turn authoritative
-    // as user_stated, so the distilled atoms that link to it are NOT orphaned.
+    // Persist the transcript before any model call. A distillation outage must not
+    // prevent capture, and an HTTP success must mean the canonical store replied.
+    // Content dedup still does not preserve additional provenance observations.
     const capDeps = { memoryPgUrl, fetchImpl, ingestToken };
     const u = clean(userText), a = clean(assistantText);
     const sid = verbatim.session_id;
     let userId = null;
+    const recordIds = [];
     if (u) {
       const r = await captureFn(
         // A superfície distingue nota de turno de chat. Proveniência é sobre COMO
@@ -258,46 +249,66 @@ export async function ingestPersonalTurn({ sessionId, userText, assistantText, c
                       ...(estadoEm ? { state_declared_at: estadoEm, state_anchor: clean(stateAnchor) || "desconhecida" } : {}) } },
         capDeps,
       );
-      userId = r && r.id ? r.id : null;
+      userId = typeof r?.id === "string" && r.id ? r.id : null;
+      if (!userId) return { status: "failed", record_ids: recordIds };
+      recordIds.push(userId);
     }
     if (a) {
-      await captureFn(
+      const assistant = await captureFn(
         { source_type: "ConversationPassage", content: a, prov_actor: "model_generated",
           prov_surface: "companion-ios", occurred_at: occurredAt,
           metadata: { space: "personal", session_id: sid, role: "assistant" } },
         capDeps,
       );
+      if (typeof assistant?.id !== "string" || !assistant.id) {
+        return { status: "failed", record_ids: recordIds };
+      }
+      recordIds.push(assistant.id);
     }
-    for (const atom of atoms) {
-      await captureFn(
-        { source_type: "MemoryAtom", content: atom, prov_actor: "model_distilled",
-          prov_surface: "companion-ios", occurred_at: occurredAt,
-          prov_derived_from: userId ? [userId] : [],
-          metadata: { space: "personal", session_id: sid, kind: "distill" } },
-        capDeps,
-      );
-    }
+    const stored = { status: "stored", record_ids: recordIds };
+    const enrich = async () => {
+      // Notes remain verbatim-only. Optional model/bridge failures cannot undo
+      // the transcript or change its persistence acknowledgement.
+      let atoms = [];
+      try {
+        if (a) atoms = await distillFn({ userText, assistantText }, { routerUrl, model, fetchImpl });
+      } catch { /* keep the canonical transcript */ }
+      for (const atom of atoms) {
+        await captureFn(
+          { source_type: "MemoryAtom", content: atom, prov_actor: "model_distilled",
+            prov_surface: "companion-ios", occurred_at: occurredAt,
+            prov_derived_from: userId ? [userId] : [],
+            metadata: { space: "personal", session_id: sid, kind: "distill" } },
+          capDeps,
+        );
+      }
 
-    // THEN the beagle-core path (feeds the Claude Desktop bridge). Its memory-pg
-    // dual-write now dedups against the already-provenance-tagged records above.
-    await ingestVerbatim(verbatim, { baseUrl, fetchImpl, tokenFn });
-    if (atoms.length) {
-      await ingestVerbatim({
-        source: "companion-personal",
-        session_id: verbatim.session_id,
-        turns: atoms.map((aa) => ({ role: "assistant", content: aa })),
-        tags: ["companion", "personal", "distill"],
-        metadata: { space: "personal", client_time: clean(clientTime), timezone: clean(timezone) },
-      }, { baseUrl, fetchImpl, tokenFn });
-    }
+      // THEN the beagle-core path (feeds the Claude Desktop bridge). Its memory-pg
+      // dual-write now dedups against the already-provenance-tagged records above.
+      await ingestVerbatim(verbatim, { baseUrl, fetchImpl, tokenFn });
+      if (atoms.length) {
+        await ingestVerbatim({
+          source: "companion-personal",
+          session_id: verbatim.session_id,
+          turns: atoms.map((aa) => ({ role: "assistant", content: aa })),
+          tags: ["companion", "personal", "distill"],
+          metadata: { space: "personal", client_time: clean(clientTime), timezone: clean(timezone) },
+        }, { baseUrl, fetchImpl, tokenFn });
+      }
+    };
+    const enrichment = enrich().catch(() => {});
+    if (!deferEnrichment) await enrichment;
+    return stored;
   } catch {
-    // fail-soft — ingestion must never affect the chat
+    // Online callers remain fail-soft; offline callers receive a retryable result.
+    return { status: "failed", record_ids: [] };
   }
 }
 
 /**
  * Handler core for POST /api/mobile/v1/ingest — flushes one queued offline turn into the spine.
- * Returns {status, body}. ingestPersonalTurn is fire-and-forget; we ack 202 immediately.
+ * Returns {status, body}. Acknowledge only after canonical transcript persistence.
+ * Enrichment remains best-effort and does not delay the offline acknowledgement.
  */
 export async function handleIngestRequest(body = {}, { ingestFn = ingestPersonalTurn, tokenFn } = {}) {
   const userText = clean(body.userText || body.user_text);
@@ -306,11 +317,17 @@ export async function handleIngestRequest(body = {}, { ingestFn = ingestPersonal
   // solta, e exigir o par fazia toda nota avulsa morrer num 400. Só `userText` é
   // obrigatório — sem ele não há o que capturar.
   if (!userText) return { status: 400, body: { error: "userText required" } };
-  ingestFn({
-    sessionId: clean(body.session_id || body.sessionId),
-    userText, assistantText,
-    clientTime: clean(body.clientTime || body.client_time),
-    timezone: clean(body.timezone),
-  }, { tokenFn }).catch(() => {});
-  return { status: 202, body: { status: "accepted" } };
+  let result;
+  try {
+    result = await ingestFn({
+      sessionId: clean(body.session_id || body.sessionId),
+      userText, assistantText,
+      clientTime: clean(body.clientTime || body.client_time),
+      timezone: clean(body.timezone),
+    }, { tokenFn, deferEnrichment: true });
+  } catch { /* report retryable failure without exposing internal details */ }
+  if (result?.status !== "stored" || !Array.isArray(result.record_ids) || !result.record_ids.length) {
+    return { status: 503, body: { status: "retry", error: "canonical_capture_unavailable" } };
+  }
+  return { status: 200, body: result };
 }

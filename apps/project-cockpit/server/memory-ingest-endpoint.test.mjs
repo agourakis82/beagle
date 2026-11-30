@@ -4,13 +4,13 @@ import { handleIngestRequest } from "./memory-ingest.mjs";
 
 test("handleIngestRequest calls ingestPersonalTurn with the body fields", async () => {
   let got = null;
-  const fakeIngest = async (turn, deps) => { got = { turn, deps }; };
+  const fakeIngest = async (turn, deps) => { got = { turn, deps }; return { status: "stored", record_ids: ["user", "assistant"] }; };
   const body = {
     session_id: "s9", userText: "guarda X", assistantText: "ok",
     clientTime: "2026-06-27T10:00:00Z", timezone: "UTC",
   };
   const res = await handleIngestRequest(body, { ingestFn: fakeIngest, tokenFn: async () => ({ token: "t" }) });
-  assert.equal(res.status, 202);
+  assert.equal(res.status, 200);
   assert.equal(got.turn.sessionId, "s9");
   assert.equal(got.turn.userText, "guarda X");
   assert.equal(got.turn.assistantText, "ok");

@@ -2271,7 +2271,13 @@ export function registerMobileRoutes(app, deps) {
   app.post(
     "/api/mobile/v1/ingest",
     withEnvelope(async (req) => {
-      const out = await handleIngestRequest(req.body || {}, { tokenFn: fetchOperatorToken });
+      const out = await handleIngestRequest(req.body || {}, {
+        tokenFn: fetchOperatorToken,
+        ingestFn: deps?.ingestPersonalTurn || ingestPersonalTurn,
+      });
+      if (out.status >= 400) {
+        throw contractFailure(mapStatusCodeToErrorCode(out.status), out.body.error);
+      }
       return out.body;
     })
   );

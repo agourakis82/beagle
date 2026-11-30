@@ -20,8 +20,8 @@ test("o contrato de entrada aceita nota sem resposta", async () => {
   let recebido = null;
   const r = await handleIngestRequest(
     { userText: "peito apertado" },
-    { ingestFn: async (x) => { recebido = x; }, tokenFn: null });
-  assert.equal(r.status, 202);
+    { ingestFn: async (x) => { recebido = x; return { status: "stored", record_ids: ["note"] }; }, tokenFn: null });
+  assert.equal(r.status, 200);
   assert.equal(recebido.userText, "peito apertado");
   // `clean()` normaliza ausencia para string vazia; o que importa e ser falsy,
   // porque e assim que todo o caminho abaixo testa.
