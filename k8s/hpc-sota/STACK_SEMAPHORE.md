@@ -18,6 +18,8 @@ cd /home/devsounio
 cd /home/devsounio/beagle/k8s/hpc-sota
 ./ops/darwin-control-plane-status.sh
 ./ops/hpc-bootstrap.sh
+./ops/gpu-lease status
+./ops/supercomputer-readiness/sota-readiness-doctor.sh
 ./ops/hpc-route-doctor.sh
 ./ops/hpc-surface-doctor.sh
 ./ops/slurmdbd-backend-doctor.sh
@@ -46,9 +48,16 @@ These areas are currently operational and have recent proof:
 - `t560` Tailscale route doctor is healthy
 - Sounio remote-first workspace is healthy:
   - stable service `sounio-workspace`
-  - currently backed by `sounio-workspace-control` on `t560-proxmox`
+  - currently backed by `sounio-workspace-control-0` on `r740-proxmox`
   - browser + SSH + Zellij flow
+  - `/workspace/SOUNIO_AGENT_BULLETIN.md` and `/workspace/SOUNIO_HEAVY_CPU_POLICY.md` synced from project control
   - no GPU request; GPUs stay in Slurm/Foundry lanes
+- Slurm + Slinky + Kueue + Storage Supercomputing Layer (Phases 1–7 live):
+  - `sota-readiness-doctor.sh` -> **`Doctor verdict: SOTA READINESS GREEN`**
+  - `CronJob/clusterops-health-watch` -> **`status: "OK"`**, **`alert_count: 0`** (global `worker_cephfs` + Spark ARM64 toolchain self-heal, login reaper supervision, `MEMLOCK=unlimited`, `pireus-nss` & `darwin-task-prolog.sh` sync)
+  - Partitions: `cpu-hpc` (`dl380`, `dl380p`, `r740`), `gpu-orangefs` (`5860`, `r770`, `r740`, `spark-8e54`, `spark-3c59`), `spark-pair` (ARM64 `gb10` RoCE `109.02 Gb/s` + PMIx + `gcc 13.3.0`), `fpga` (`dl380` Alveo U250 XRT `2.23.0`)
+  - `OverSubscribe=NO`, `MpiDefault=pmix`, `PropagateResourceLimitsExcept=MEMLOCK`, genuine RAM `tmpfs` `/dev/shm` (`8–32 GiB`), NVMe `/scratch`, and `4.5 TiB` kernel `ceph` `/orangefs/training` across all `7` active workers
+  - Kueue `ClusterQueue/sounio-hpc` expanded (`cpu-any` `384/1024Gi`, `gpu-any` `6`, plus all `10` `ResourceFlavor`s including `gpu-quadro-rtx-8000`, `gpu-gb10`, `fpga-u250`)
 - Grafana and Prometheus observability stack pass the current verifier
 - Slurm core scheduling is operational
 - Slurm QoS proof (`burst > normal`) is operational
@@ -81,25 +90,17 @@ These areas are currently operational and have recent proof:
 
 These areas are usable but still deserve caution:
 
-- OrangeFS is not yet "boring" under churn:
-  - there are still historical repros with `Errno 5` and `FileNotFoundError`
-- Slurm accounting now points at the externalized K8s MariaDB candidate:
-  - `StorageHost=slurmdbd-mariadb-ext.darwin.lan`
-  - `slurm-pilot-mariadb-ext-0` is `1/1 Running`
-  - latest external-backend preflight finished green
-  - smoke job `29` completed after cutover
-- the current accounting guard-rail is backup/restore, not failover:
-  - host-local `mariadb` on `t560` remains the rollback target
-  - enabled `slurm-pilot-mariadb-backup.timer`
-  - logical dumps under `/var/backups/slurm-pilot-mariadb/`
-  - migration-grade snapshots under `/var/backups/slurm-pilot-mariadb/snapshots/`
+- `t560-proxmox` (`cpuops-t560-proxmox`) is hardware-drained (`DIMM B1` + `/dev/sde` pending physical replacement):
+  - software-isolated via `memmap=2G$0x1a80000000` + `AllowedMemoryNodes=0` and LVM `global_filter`; `VM 200 cockpit` migrated onto Ceph `rbd-ssd-hot`
+  - submit heavy CPU jobs to `cpu-hpc` (`dl380`, `dl380p`, `r740`), not `cpu-ops`
+- Simultaneous Kubernetes/host inference (`llamacpp-coder-a5000`, `llamacpp-prover` on `r740`; `VLLM::EngineCore` on `spark-3c59`):
+  - tracked in `ops/gpu-lease status` / `GPU_LEASES.json` and protected by Slurm Prolog `[GPU-GUARD]` (`> 4096 MiB` VRAM refuses conflicting Slurm GPU allocations)
+- Slurm accounting points at the externalized K8s MariaDB candidate (`StorageHost=slurmdbd-mariadb-ext.darwin.lan`, `slurm-pilot-mariadb-ext-0` `1/1 Running`):
+  - host-local `mariadb` on `t560` remains the rollback target with `slurm-pilot-mariadb-backup.timer` logical dumps mirrored to `/var/lib/cephfs-slurm/training`
   - successful `sacctmgr` and `sacct` reads from the Slurm login pod
-- GPU worker/CNI behavior still shows periodic noise and restarts
+- `dl380-proxmox` `NodeSet` image alignment (`OnDelete`, `sha256:8e9ed8...`) applies cleanly once active serving job `23647` exits
 - Kueue `Workload Finished=True` is not enough by itself for success claims:
   - agents must check `JobSet`, child jobs, and pod terminal states too
-- OrangeFS training canary required live reconciliation on `2026-04-05`:
-  - root cause 1: image missing on `r770` while manifest used `imagePullPolicy: Never`
-  - root cause 2: launcher drifted back to headless-service rendezvous instead of the deterministic coordinator pod hostname
 
 ## Red
 

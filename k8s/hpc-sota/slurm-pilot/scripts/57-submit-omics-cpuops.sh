@@ -18,7 +18,7 @@ kubectl -n "${NS}" exec "${LOGIN_TARGET}" -- bash -lc '
   cat >/tmp/omics-cpuops.sbatch <<EOF
 #!/usr/bin/env bash
 #SBATCH -J omics-cpuops
-#SBATCH -p cpu-ops
+#SBATCH -p ${SLURM_CPU_PARTITION:-cpu-hpc}
 #SBATCH -A omics
 #SBATCH --qos=cpuops
 #SBATCH -N 1

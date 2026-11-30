@@ -182,6 +182,8 @@ lab_copy_and_run slurm-pilot/scripts/55-submit-pbpk-cpuops.sh
 lab_copy_and_run slurm-pilot/scripts/57-submit-omics-cpuops.sh
 lab_copy_and_run slurm-pilot/scripts/58-submit-plruntime-gpuorangefs.sh
 lab_copy_and_run slurm-pilot/scripts/64-submit-plruntime-torch-gpucompute.sh
+lab_copy_and_run slurm-pilot/scripts/73-submit-spark-pair-roce-smoke.sh
+lab_copy_and_run slurm-pilot/scripts/74-submit-fpga-u250-smoke.sh
 ```
 
 ### Kubernetes lane

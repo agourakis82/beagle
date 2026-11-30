@@ -214,12 +214,14 @@ lab_copy_and_run slurm-pilot/scripts/55-submit-pbpk-cpuops.sh
 lab_copy_and_run slurm-pilot/scripts/57-submit-omics-cpuops.sh
 lab_copy_and_run slurm-pilot/scripts/58-submit-plruntime-gpuorangefs.sh
 lab_copy_and_run slurm-pilot/scripts/64-submit-plruntime-torch-gpucompute.sh
+lab_copy_and_run slurm-pilot/scripts/73-submit-spark-pair-roce-smoke.sh
+lab_copy_and_run slurm-pilot/scripts/74-submit-fpga-u250-smoke.sh
 ```
 
 Where to inspect results:
 
-- OrangeFS artifacts under:
-  - `/var/lib/orangefs-lab/client-runtime/mnt/training-orangefs/slurm-pilot/`
+- CephFS (`/orangefs/training`) artifacts under:
+  - `/var/lib/cephfs-slurm/training/slurm-pilot/`
 - Slurm state:
   - `lab_slurm_status`
   - `lab_slurm_exec sacct -S now-1day`
@@ -291,6 +293,10 @@ These are the current known-good submit scripts:
   - [61-submit-plruntime-gpu-stress.sh](/home/devsounio/beagle/k8s/hpc-sota/slurm-pilot/scripts/61-submit-plruntime-gpu-stress.sh)
 - PL runtime real CUDA compute:
   - [64-submit-plruntime-torch-gpucompute.sh](/home/devsounio/beagle/k8s/hpc-sota/slurm-pilot/scripts/64-submit-plruntime-torch-gpucompute.sh)
+- Spark pair ARM64 RoCE + PMIx:
+  - [73-submit-spark-pair-roce-smoke.sh](/home/devsounio/beagle/k8s/hpc-sota/slurm-pilot/scripts/73-submit-spark-pair-roce-smoke.sh)
+- FPGA Xilinx Alveo U250:
+  - [74-submit-fpga-u250-smoke.sh](/home/devsounio/beagle/k8s/hpc-sota/slurm-pilot/scripts/74-submit-fpga-u250-smoke.sh)
 - `sbcast` smoke repro:
   - [65-submit-sbcast-smoke.sh](/home/devsounio/beagle/k8s/hpc-sota/slurm-pilot/scripts/65-submit-sbcast-smoke.sh)
 - gpuorangefs node gate:

@@ -23,7 +23,8 @@ kubectl -n "${NS}" exec "${LOGIN_POD}" -- bash -lc '
   cat >/tmp/pbpk-cpuops.sbatch <<EOF
 #!/usr/bin/env bash
 #SBATCH -J pbpk-cpuops
-#SBATCH -p cpu-ops
+#SBATCH -p ${SLURM_CPU_PARTITION:-cpu-hpc}
+#SBATCH --qos=${SLURM_CPU_QOS:-cpuops}
 #SBATCH -N 1
 #SBATCH -n 1
 set -euo pipefail

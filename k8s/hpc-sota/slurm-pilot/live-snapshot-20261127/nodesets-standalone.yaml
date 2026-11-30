@@ -694,7 +694,7 @@ items:
       app.kubernetes.io/version: "25.11"
     name: slurm-pilot-worker-gpuorangefs-multi
     namespace: slurm-pilot
-    resourceVersion: "266812135"
+    resourceVersion: "266823669"
     uid: e002334a-7b9c-40f2-8fd8-c0a03d22c5b3
   spec:
     controllerRef:
@@ -854,7 +854,7 @@ items:
     readyReplicas: 1
     replicas: 1
     selector: app.kubernetes.io/instance=slurm-pilot-worker-gpuorangefs-multi,app.kubernetes.io/name=slurmd
-    slurmAllocated: 1
+    slurmIdle: 1
     updatedReplicas: 1
 - apiVersion: slinky.slurm.net/v1beta1
   kind: NodeSet

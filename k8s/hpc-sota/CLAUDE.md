@@ -63,6 +63,8 @@ Slurm:
 - [58-submit-plruntime-gpuorangefs.sh](/home/devsounio/beagle/k8s/hpc-sota/slurm-pilot/scripts/58-submit-plruntime-gpuorangefs.sh)
 - [61-submit-plruntime-gpu-stress.sh](/home/devsounio/beagle/k8s/hpc-sota/slurm-pilot/scripts/61-submit-plruntime-gpu-stress.sh)
 - [64-submit-plruntime-torch-gpucompute.sh](/home/devsounio/beagle/k8s/hpc-sota/slurm-pilot/scripts/64-submit-plruntime-torch-gpucompute.sh)
+- [73-submit-spark-pair-roce-smoke.sh](/home/devsounio/beagle/k8s/hpc-sota/slurm-pilot/scripts/73-submit-spark-pair-roce-smoke.sh)
+- [74-submit-fpga-u250-smoke.sh](/home/devsounio/beagle/k8s/hpc-sota/slurm-pilot/scripts/74-submit-fpga-u250-smoke.sh)
 
 Kubernetes:
 

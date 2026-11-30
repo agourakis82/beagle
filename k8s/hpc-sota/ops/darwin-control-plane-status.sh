@@ -298,7 +298,7 @@ fi
 echo
 echo "Slurm GPU nodes:"
 slurm_cmd sinfo -N -o "%N %P %t %G %C %E" 2>/dev/null |
-  awk 'NR == 1 || $2 ~ /gpu/ || $4 ~ /gpu/' |
+  awk 'NR == 1 || $2 ~ /gpu|spark|fpga/ || $4 ~ /gpu|fpga/' |
   column -t || true
 
 section "GPU Lane Mismatch Check"
@@ -323,8 +323,11 @@ slurm_cmd scontrol show nodes 2>/dev/null |
       node=$1
       sub(/^NodeName=/, "", node)
       k8s=node
+      sub(/^gpuorangefs-multi-/, "", k8s)
       sub(/^gpuorangefs-/, "", k8s)
       sub(/^cpuops-/, "", k8s)
+      sub(/^dl380p-/, "", k8s)
+      sub(/^dl380-/, "", k8s)
     }
     /^[[:space:]]+Gres=/ && $1 ~ /gpu/ {print k8s}
   ' |
@@ -361,10 +364,10 @@ echo
 kctl -n beagle get pod sounio-workspace-control-0 -o wide 2>/dev/null || warn "could not query Sounio workspace pod"
 
 section "Storage Quick View"
-df -h / /home /var/lib/vz /zfast /var/lib/orangefs-lab/client-runtime/mnt/training-orangefs 2>/dev/null || true
+df -Th / /home /var/lib/vz /var/lib/cephfs-slurm/training /scratch 2>/dev/null || true
 echo
 findmnt -rn -o TARGET,SOURCE,FSTYPE,OPTIONS 2>/dev/null |
-  awk '$1 ~ /orangefs|training-orangefs|zfast|var\/lib\/vz/ {print}' || true
+  awk '$1 ~ /cephfs-slurm|orangefs|scratch|var\/lib\/vz/ {print}' || true
 
 section "Recent Retirement Evidence"
 find /home/devsounio/.local/state/darwin-vm-retire -maxdepth 2 -type f \( -name POSTCHECK.md -o -name VERIFY.md \) 2>/dev/null |
@@ -372,8 +375,11 @@ find /home/devsounio/.local/state/darwin-vm-retire -maxdepth 2 -type f \( -name 
   tail -n 8 || true
 
 if ((deep)); then
+  section "GPU Lease Authority"
+  bash "${SCRIPT_DIR}/gpu-lease" status || true
   section "Deep Doctors"
   doctors=(
+    "${SCRIPT_DIR}/supercomputer-readiness/sota-readiness-doctor.sh"
     "${SCRIPT_DIR}/hpc-route-doctor.sh"
     "${SCRIPT_DIR}/hpc-surface-doctor.sh"
     "${SCRIPT_DIR}/slurmdbd-backend-doctor.sh"
