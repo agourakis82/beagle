@@ -19,6 +19,7 @@
 //
 
 import Foundation
+import Synchronization
 
 public enum PisoLocal {
 
@@ -49,6 +50,31 @@ public enum PisoLocal {
         guard let fonte, fonte == prefixoFonte || fonte.hasPrefix(prefixoFonte + ":") else { return nil }
         let raw = fonte.dropFirst(prefixoFonte.count + 1)
         return Motivo(rawValue: String(raw)) ?? .desconhecido
+    }
+
+    // MARK: - Chão do servidor
+    //
+    // O cockpit também tem um chão: quando a voz falha, ele devolve uma frase de presença
+    // enlatada ("Minha voz demorou um instante…") com `model:"floor"` (e `degraded:true`).
+    // O texto continua sendo a frase dele; o que muda é a marca, para a bolha não
+    // apresentar o chão como fala.
+
+    /// A resposta do servidor é o chão dele? Comparação exata com "floor" — nunca substring,
+    /// para não pegar um modelo cujo nome só contenha a palavra. `degraded:true` sozinho
+    /// (sem modelo) também é chão; mas `degraded:true` COM um modelo de verdade é o fallback
+    /// L2 do servidor (`tier:"L2"`, fala real de um modelo local), e não vira chão.
+    public static func ehChaoDoServidor(model: String?, degraded: Bool?) -> Bool {
+        let m = model?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if m == "floor" { return true }
+        return degraded == true && m.isEmpty
+    }
+
+    /// Ponte entre a thread do stream (onde chega o `done`) e o MainActor que fecha a bolha.
+    public final class MarcaDoChao: Sendable {
+        private let valor = Mutex(false)
+        public init() {}
+        public func marcar() { valor.withLock { $0 = true } }
+        public var marcado: Bool { valor.withLock { $0 } }
     }
 
     /// Rótulo curto para o sinal na bolha — diz o que falhou, sem dramatizar.

@@ -422,7 +422,12 @@ extension ConversationStore {
             }
             return baseUserText
         }()
-        let assistantText = assistant.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A frase do chão (local ou do servidor) não é fala dele. A fala do usuário é real e
+        // segue para a espinha; no lugar da resposta vai um marcador explícito, nunca a frase
+        // de presença — senão ela vira "o que ele disse" na memória e nos resumos.
+        let quedaDoTurno = PisoLocal.motivo(daFonte: assistant.source)
+        let assistantText = quedaDoTurno.map { "[sem resposta — \(PisoLocal.rotulo($0))]" }
+            ?? assistant.content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !userText.isEmpty, !assistantText.isEmpty else { return }
 
         // Arquiva também o artefato visual privado no exocórtex do cluster quando online
@@ -482,6 +487,9 @@ extension ConversationStore {
                 )
             }
         }
+
+        // A troca inteira (import assistido + resumo episódico) só vale quando houve fala.
+        guard quedaDoTurno == nil else { return }
 
         var memoryUser = user
         memoryUser.content = userText

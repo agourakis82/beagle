@@ -28,4 +28,26 @@ struct PisoLocalTests {
         #expect(PisoLocal.rotulo(.semRede) == "sem rede")
         #expect(PisoLocal.rotulo(.servidorMudo) == "servidor não respondeu")
     }
+
+    @Test("Chão do servidor: só model == \"floor\" exato, ou degraded sem modelo")
+    func serverFloor() {
+        #expect(PisoLocal.ehChaoDoServidor(model: "floor", degraded: nil))
+        #expect(PisoLocal.ehChaoDoServidor(model: "floor", degraded: true))
+        #expect(PisoLocal.ehChaoDoServidor(model: nil, degraded: true))
+        #expect(!PisoLocal.ehChaoDoServidor(model: "glm-5.2", degraded: false))
+        #expect(!PisoLocal.ehChaoDoServidor(model: "glm-5.2", degraded: nil))
+        #expect(!PisoLocal.ehChaoDoServidor(model: nil, degraded: nil))
+        #expect(!PisoLocal.ehChaoDoServidor(model: nil, degraded: false))
+        #expect(!PisoLocal.ehChaoDoServidor(model: "floor-model-x", degraded: nil))
+        // Fallback L2 do servidor: degraded, mas fala real de um modelo local.
+        #expect(!PisoLocal.ehChaoDoServidor(model: "qwen3-32b", degraded: true))
+    }
+
+    @Test("MarcaDoChao começa desmarcada e guarda a marca")
+    func floorMark() {
+        let marca = PisoLocal.MarcaDoChao()
+        #expect(!marca.marcado)
+        marca.marcar()
+        #expect(marca.marcado)
+    }
 }

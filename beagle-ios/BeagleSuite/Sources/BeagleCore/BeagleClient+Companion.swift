@@ -328,7 +328,10 @@ extension BeagleClient {
         // {"event":"presence"|"phase", ...} at t≈0 and while it waits. Optional callback
         // instead of widening the stream element type, so the other call-site
         // (DailySynthesisView) keeps compiling untouched. Invoked off the main actor.
-        onPhase: (@Sendable (String, String) -> Void)? = nil
+        onPhase: (@Sendable (String, String) -> Void)? = nil,
+        // Final `done` (non-error): `model` and `degraded` as the server sent them, so the
+        // caller can tell the server's floor from real speech. Invoked before the stream ends.
+        onDone: (@Sendable (_ model: String?, _ degraded: Bool?) -> Void)? = nil
     ) -> AsyncThrowingStream<String, Error> {
         let effectivePrompt: String
         if let system, !system.isEmpty {
@@ -428,6 +431,7 @@ extension BeagleClient {
                                         userInfo: [NSLocalizedDescriptionKey: err]))
                                     return
                                 }
+                                onDone?(obj["model"] as? String, obj["degraded"] as? Bool)
                                 continuation.finish()
                                 return
                             } else if let err = obj["error"] as? String {

@@ -52,7 +52,9 @@ extension ConversationStore {
             directTurns.append(DirectBrainTurn(role: "assistant", content: epAssistant))
         }
 
-        let recentWindow = Array(messages.suffix(60))
+        // Turns that fell to the floor are presence, not his words — keep them out of the
+        // history the next model sees, or it learns to repeat (or answer) the canned phrase.
+        let recentWindow = Array(messages.suffix(60)).filter { PisoLocal.motivo(daFonte: $0.source) == nil }
         // Keep full base64 pixels on up to the 2 most recent historical visual turns so follow-up questions
         // ("e ali no canto?", "compara com a foto anterior") see real pixels without bloating 60 turns.
         let recentVisualIds = Set(
@@ -353,6 +355,7 @@ extension ConversationStore {
         // companion typing as the model emits — no more 7-9s frozen wait.
         // Falls back to the buffered /chat endpoint on stream failure so the chat
         // never goes completely dark.
+        let chaoDoServidor = PisoLocal.MarcaDoChao()
         let stream = client.chatStream(
             prompt: contextualPrompt,
             system: clusterSystemInstruction,
@@ -393,6 +396,11 @@ extension ConversationStore {
                         self.presenceNote = text.isEmpty ? "estou com você…" : text + "…"
                     }
                 }
+            },
+            // Chão do servidor: o `done` chega antes do fim do stream, então a marca já
+            // está posta quando o laço abaixo termina.
+            onDone: { model, degraded in
+                if PisoLocal.ehChaoDoServidor(model: model, degraded: degraded) { chaoDoServidor.marcar() }
             }
         )
 
@@ -441,7 +449,8 @@ extension ConversationStore {
                 messages[idx].isStreaming = false
                 if PisoLocal.ehFala(limpo) {
                     messages[idx].content = limpo
-                    messages[idx].source = "cloud-stream"
+                    // A frase do chão do servidor é texto válido no canal; só a marca muda.
+                    messages[idx].source = chaoDoServidor.marcado ? PisoLocal.fonte(.servidorMudo) : "cloud-stream"
                 } else {
                     let motivo = PisoLocal.motivo(de: streamErr, temRede: NetworkMonitor.shared.isOnline)
                     messages[idx].content = PisoLocal.frase(motivo)
@@ -506,7 +515,9 @@ extension ConversationStore {
                 let fullText = stripReasoning(response.response ?? "")
                 messages[idx].model = response.model
                 messages[idx].tokensUsed = response.tokensUsed
-                messages[idx].source = response.source
+                // `ChatResponse` não decodifica `degraded`; todo chão do /chat traz model "floor".
+                messages[idx].source = PisoLocal.ehChaoDoServidor(model: response.model, degraded: nil)
+                    ? PisoLocal.fonte(.servidorMudo) : response.source
                 messages[idx].agentKind = response.agentKind
                 messages[idx].sessionId = response.sessionId
                 messages[idx].podName = response.podName
