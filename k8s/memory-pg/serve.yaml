@@ -58,7 +58,7 @@ spec:
           operator: Exists
       containers:
         - name: serve
-          image: 192.168.3.207:5003/memory-pg-embed-worker:capture-trust-a084d9c6@sha256:c4380987c88bc8b2b35eb0ab2023cd84c40792acea60f118e6f66d93d9e5676d
+          image: 192.168.3.207:5003/memory-pg-embed-worker:p13-rerankbatch-e66f10fd
           imagePullPolicy: IfNotPresent
           command: ["node", "bin/serve.mjs"]
           env:
