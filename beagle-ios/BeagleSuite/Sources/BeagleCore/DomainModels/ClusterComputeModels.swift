@@ -323,6 +323,7 @@ public struct HPCJobQueue: Codable, Sendable {
         case allocatedGPUs = "allocated_gpus"
         case generatedAt = "generated_at"
         case generatedAtCamel = "generatedAt"
+        case slurmAvailable = "slurm_available"
         case summary
         case timeline
     }
@@ -341,15 +342,16 @@ public struct HPCJobQueue: Codable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        let summary = (try? c.decodeIfPresent(Summary.self, forKey: .summary)) ?? nil
-        jobs = ((try? c.decodeIfPresent([HPCJob].self, forKey: .jobs)) ?? nil)
-            ?? ((try? c.decodeIfPresent([HPCJob].self, forKey: .timeline)) ?? nil)
-        totalGPUs = (try? c.decodeIfPresent(Int.self, forKey: .totalGPUs)) ?? nil
-        allocatedGPUs = ((try? c.decodeIfPresent(Int.self, forKey: .allocatedGPUs)) ?? nil)
+        let summary = try c.decodeIfPresent(Summary.self, forKey: .summary)
+        jobs = try c.decodeIfPresent([HPCJob].self, forKey: .jobs)
+            ?? (try c.decodeIfPresent([HPCJob].self, forKey: .timeline))
+        totalGPUs = try c.decodeIfPresent(Int.self, forKey: .totalGPUs)
+        allocatedGPUs = try c.decodeIfPresent(Int.self, forKey: .allocatedGPUs)
             ?? summary?.gpuAllocated
-        generatedAt = ((try? c.decodeIfPresent(String.self, forKey: .generatedAt)) ?? nil)
-            ?? ((try? c.decodeIfPresent(String.self, forKey: .generatedAtCamel)) ?? nil)
-        slurmAvailable = summary?.slurmAvailable
+        generatedAt = try c.decodeIfPresent(String.self, forKey: .generatedAt)
+            ?? (try c.decodeIfPresent(String.self, forKey: .generatedAtCamel))
+        slurmAvailable = try c.decodeIfPresent(Bool.self, forKey: .slurmAvailable)
+            ?? summary?.slurmAvailable
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -358,6 +360,7 @@ public struct HPCJobQueue: Codable, Sendable {
         try c.encodeIfPresent(totalGPUs, forKey: .totalGPUs)
         try c.encodeIfPresent(allocatedGPUs, forKey: .allocatedGPUs)
         try c.encodeIfPresent(generatedAt, forKey: .generatedAt)
+        try c.encodeIfPresent(slurmAvailable, forKey: .slurmAvailable)
     }
 }
 

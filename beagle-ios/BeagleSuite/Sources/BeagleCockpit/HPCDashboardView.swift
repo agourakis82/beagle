@@ -288,7 +288,7 @@ struct HPCDashboardView: View {
                 .foregroundStyle(BeagleTheme.textTertiary)
             Text(
                 hpc.slurmAvailable == false
-                    ? "Slurm queue was not reachable from the cockpit; use the launcher above to submit a K8s job"
+                    ? "Slurm queue was not reachable from the cockpit; only Kubernetes timeline jobs are currently visible"
                     : "Use the launcher above to submit a job"
             )
                 .font(BeagleFont.caption.font)

@@ -469,6 +469,16 @@ struct StoreReliabilityTests {
         let k8sDone = try #require(store.jobs.first { $0.id == "kec-eval-09" })
         #expect(k8sDone.isCompleted == true)
         #expect(k8sDone.endTime == "2026-11-29T21:14:00Z")
+
+        let encoded = try JSONEncoder().encode( #require(store.jobQueue.value) )
+        let roundTripped = try JSONDecoder().decode(HPCJobQueue.self, from: encoded)
+        #expect(roundTripped.slurmAvailable == false)
+        #expect(roundTripped.allocatedGPUs == 4)
+        #expect(roundTripped.jobs?.count == 3)
+
+        #expect(throws: DecodingError.self) {
+            _ = try JSONDecoder().decode(HPCJobQueue.self, from: Data(#"{"jobs":42}"#.utf8))
+        }
     }
 
 }
