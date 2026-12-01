@@ -100,6 +100,17 @@ export function readinessPtBR(raw) {
   }
 }
 
+/** pt-BR band for HealthKit State of Mind valence (−1…1). "" when absent/out of range. */
+export function valenceBandPtBR(valence) {
+  const v = finiteNum(valence);
+  if (v === null || v < -1 || v > 1) return "";
+  if (v <= -0.6) return "muito pesado";
+  if (v <= -0.2) return "pesado";
+  if (v < 0.2) return "neutro";
+  if (v < 0.6) return "leve";
+  return "muito bem";
+}
+
 /** pt-BR Kp band. Kp is the 0–9 planetary index. */
 export function kpBand(kp) {
   const v = finiteNum(kp);
@@ -146,7 +157,8 @@ function flowStatePhrase(flowState) {
 /**
  * Build the consolidated `## Agora` block. Returns "" when there is nothing to say.
  *   ctx  — buildTemporalContext(...) result (TEMPO).
- *   body — { hrvMs, readiness, sleepHours, flowState } (CORPO; client-sent live physio).
+ *   body — { hrvMs, heartRate, readiness, sleepHours, stateOfMind, stateOfMindLabel, flowState }
+ *          (CORPO + AFETO; client-sent live physio & logged State of Mind).
  *   sky  — { kp, dst, solarWind, bz } (CÉU; client-sent live values or fallback fetch).
  */
 export function formatAgora({ ctx, body = {}, sky = {} } = {}) {
@@ -155,13 +167,18 @@ export function formatAgora({ ctx, body = {}, sky = {} } = {}) {
   const tempo = formatTempoAgora(ctx);
   if (tempo) sections.push(tempo);
 
-  // CORPO — HRV/sleep grounded, else a directional flow_state phrase.
+  // CORPO — HRV/heart-rate/sleep grounded, else a directional flow_state phrase.
   const corpo = [];
   const hrvMs = finiteNum(body?.hrvMs);
+  const rawHr = finiteNum(body?.heartRate);
+  const heartRate = rawHr !== null && rawHr > 20 && rawHr < 250 ? rawHr : null;
   const sleepHours = finiteNum(body?.sleepHours);
   if (hrvMs !== null) {
     const word = readinessPtBR(body?.readiness);
     corpo.push(`HRV ${Math.round(hrvMs)}ms${word ? ` (${word})` : ""}`);
+  }
+  if (heartRate !== null) {
+    corpo.push(`batimento ${Math.round(heartRate)} bpm`);
   }
   if (sleepHours !== null) {
     corpo.push(`sono ${ptDecimal(sleepHours, 1)}h`);
@@ -171,6 +188,23 @@ export function formatAgora({ ctx, body = {}, sky = {} } = {}) {
   } else {
     const phrase = flowStatePhrase(body?.flowState);
     if (phrase) sections.push(`CORPO: ${phrase}.`);
+  }
+
+  // AFETO — only what he logged himself recently (≤6 h; label only when same local day).
+  const rawValence = finiteNum(body?.stateOfMind);
+  const valence = rawValence !== null && rawValence >= -1 && rawValence <= 1 ? rawValence : null;
+  const label = typeof body?.stateOfMindLabel === "string"
+    ? body.stateOfMindLabel.trim().slice(0, 120)
+    : "";
+  if (label || valence !== null) {
+    const band = valenceBandPtBR(valence);
+    if (label && valence !== null) {
+      sections.push(`AFETO: registrou-se "${label}" hoje (valência ${ptDecimal(valence, 2)}, ${band}).`);
+    } else if (label) {
+      sections.push(`AFETO: registrou-se "${label}" hoje.`);
+    } else {
+      sections.push(`AFETO: valência registrada recente ${ptDecimal(valence, 2)} (${band}).`);
+    }
   }
 
   // CÉU — only when there's real space weather (kp or dst). Numbers grounded, spoken

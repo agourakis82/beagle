@@ -415,6 +415,9 @@ public final class PhysioStore {
             )
 
             let stateOfMindValence = await queryStateOfMind()
+            // The `## Agora` affect/heart lines: his own logged State of Mind (with labels and
+            // time) and the latest heart-rate sample. AfetoAoVivo applies recency at send time.
+            AfetoAoVivo.definir(await queryAfetoDoMomento())
 
             cognitivePosture = CognitivePosture(
                 hrv: hrv?.value,
@@ -436,12 +439,13 @@ public final class PhysioStore {
     }
 
     #if canImport(HealthKit)
-    private let healthStore = HKHealthStore()
+    let healthStore = HKHealthStore()
 
     private func requestAuthorizationIfNeeded(allowPrompt: Bool) async throws {
         var readTypes: Set<HKObjectType> = [
             HKQuantityType.quantityType(forIdentifier: .heartRateVariabilitySDNN)!,
             HKQuantityType.quantityType(forIdentifier: .restingHeartRate)!,
+            HKQuantityType(.heartRate),
             HKQuantityType(.respiratoryRate),
             HKQuantityType(.appleSleepingWristTemperature),
             HKCategoryType.categoryType(forIdentifier: .sleepAnalysis)!,
@@ -471,7 +475,7 @@ public final class PhysioStore {
         authorizationState = status == .sharingDenied ? .denied : .authorized
     }
 
-    private func latestQuantitySample(
+    func latestQuantitySample(
         identifier: HKQuantityTypeIdentifier,
         unit: HKUnit,
         lookbackDays: Int
@@ -665,31 +669,6 @@ public final class PhysioStore {
         return deepREMSeconds / totalAsleepSeconds
     }
 
-    /// Query the latest State of Mind valence from HealthKit (iOS 18+).
-    /// Returns a value from -1.0 (very unpleasant) to 1.0 (very pleasant), or nil.
-    private func queryStateOfMind() async -> Double? {
-        guard #available(iOS 18.0, watchOS 11.0, macOS 15.0, *) else { return nil }
-        let sampleType = HKSampleType.stateOfMindType()
-        let end = Date()
-        let start = Calendar.current.date(byAdding: .day, value: -3, to: end) ?? end.addingTimeInterval(-86400 * 3)
-        let predicate = HKQuery.predicateForSamples(withStart: start, end: end)
-        let sort = NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)
-
-        return try? await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Double?, Error>) in
-            let query = HKSampleQuery(sampleType: sampleType, predicate: predicate, limit: 1, sortDescriptors: [sort]) { _, samples, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                    return
-                }
-                guard let sample = samples?.first as? HKStateOfMind else {
-                    continuation.resume(returning: nil)
-                    return
-                }
-                continuation.resume(returning: sample.valence)
-            }
-            healthStore.execute(query)
-        }
-    }
     #endif
 
     private static func classifyReadiness(

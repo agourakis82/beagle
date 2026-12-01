@@ -39,31 +39,27 @@ struct MemoryLensDetailView: View {
                             entryView(entry).id(entry.id)
                         }
                         if loading {
-                            HStack(spacing: BeagleSpacing.sm) {
-                                ProgressView().tint(BeagleTheme.textTertiary)
-                                Text("Vasculhando o que lembro…")
-                                    .font(BeagleFont.footnote.font)
-                                    .foregroundStyle(BeagleTheme.textTertiary)
-                            }
-                            .padding(.top, BeagleSpacing.sm)
+                            loadingSkeleton
                         }
                         Color.clear.frame(height: 8).id("bottom")
                     }
                     .padding(BeagleSpacing.md)
                 }
+                // Text scrolled under the inline title was colliding with it; a hard edge
+                // effect gives the title region a defined backing.
+                .scrollEdgeEffectStyle(.hard, for: .top)
                 .onChange(of: entries.count) { _, _ in
                     withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
             }
             .background(BeagleTheme.surface0.ignoresSafeArea())
-            .safeAreaInset(edge: .bottom) { followUpComposer }
+            .safeAreaBar(edge: .bottom) { followUpComposer }
             .navigationTitle("O que eu lembro de ti")
             .navigationBarTitleDisplayModeIfAvailable(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
+                    // System toolbar styling: the custom caption/secondary grey had poor contrast.
                     Button("Fechar") { dismiss() }
-                        .font(BeagleFont.caption.font)
-                        .foregroundStyle(BeagleTheme.textSecondary)
                 }
             }
         }
@@ -82,7 +78,46 @@ struct MemoryLensDetailView: View {
         }
         MarkdownText(text: entry.answer, inkColor: BeagleTheme.textPrimary)
             .frame(maxWidth: .infinity, alignment: .leading)
+        if entry.failed, let retryQuestion = entry.retryQuestion {
+            // A failed lookup reads as a failure, with the way back — not as a memory.
+            Button {
+                entries.removeAll { $0.id == entry.id }
+                Task { await ask(retryQuestion, showAsUserTurn: entry.question != nil) }
+            } label: {
+                Label("tentar de novo", systemImage: "arrow.clockwise")
+                    .font(BeagleFont.footnote.font.weight(.semibold))
+                    .foregroundStyle(BeagleTheme.truthObserved)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(loading)
+            .accessibilityIdentifier("memory.retryButton")
+        }
         Divider().overlay(BeagleTheme.textTertiary.opacity(0.15))
+    }
+
+    /// Shape of an answer while it's being looked up: the wait has a form and a sentence,
+    /// instead of a lone spinner for the ~50s the narrative read can take.
+    private var loadingSkeleton: some View {
+        VStack(alignment: .leading, spacing: BeagleSpacing.sm) {
+            Text("Vasculhando o que lembro… isso pode levar um minuto.")
+                .font(BeagleFont.footnote.font)
+                .foregroundStyle(BeagleTheme.textSecondary)
+            ForEach(0..<5, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(BeagleTheme.textPrimary.opacity(0.08))
+                    .frame(height: 12)
+                    .frame(maxWidth: i == 4 ? 180 : .infinity, alignment: .leading)
+            }
+        }
+        .padding(.top, BeagleSpacing.sm)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Buscando o que lembro de ti")
+    }
+
+    private var isDraftEmpty: Bool {
+        draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var followUpComposer: some View {
@@ -100,10 +135,16 @@ struct MemoryLensDetailView: View {
                 Task { await ask(q, showAsUserTurn: true) }
             } label: {
                 Image(systemName: "arrow.up.circle.fill")
-                    .font(.system(size: 26))
+                    .font(BeagleFont.title2.font.weight(.regular))
                     .foregroundStyle(BeagleTheme.truthObserved)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            // Don't look armed while there's nothing to send (or an answer is still loading).
+            .disabled(isDraftEmpty || loading)
+            .opacity(isDraftEmpty || loading ? 0.35 : 1)
+            .accessibilityLabel("Perguntar")
         }
         .padding(BeagleSpacing.sm)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: BeagleRadius.lg))
@@ -122,9 +163,12 @@ struct MemoryLensDetailView: View {
         let result = await ExocortexQuery.ask(question, mode: .personalNarrative(lastContactAt: lastContact))
         loading = false
         let answer = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let failed = result.failed || answer.isEmpty
         entries.append(MemoryLensEntry(
             question: showAsUserTurn ? question : nil,
-            answer: (!result.failed && !answer.isEmpty) ? answer : "Não consegui buscar a memória agora — tenta de novo em instantes."
+            answer: failed ? "Não consegui buscar a memória agora." : answer,
+            failed: failed,
+            retryQuestion: failed ? question : nil
         ))
     }
 }
@@ -133,4 +177,7 @@ private struct MemoryLensEntry: Identifiable {
     let id = UUID()
     let question: String?
     let answer: String
+    var failed = false
+    /// The exact question to re-ask when the user taps "tentar de novo".
+    var retryQuestion: String?
 }

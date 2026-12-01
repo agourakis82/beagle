@@ -11,6 +11,14 @@ import Foundation
 @MainActor
 extension ConversationStore {
 
+    /// Local orchestration modes defer to the cluster voice; explicit model selections stay intact.
+    static func clusterVoiceModel(for selection: String?) -> String? {
+        switch selection {
+        case "moe", "local-uncensored": nil
+        default: selection
+        }
+    }
+
     /// Friendly voice name for the Live Activity — mirrors ChatDepth's labels (BeagleCockpit layer,
     /// not importable from here) so the lock screen says "Sonnet 5" instead of "claude-sonnet-5".
     private func voiceLabel(for model: String?) -> String {
@@ -46,13 +54,14 @@ extension ConversationStore {
         if let summary = currentRollingSummary(), !summary.isEmpty {
             let epUser = "[Contexto episódico acumulado desta conversa: \(summary)]"
             let epAssistant = "Tenho todo esse contexto episódico vivo comigo."
-            history.append(["role": "user", "content": epUser])
-            history.append(["role": "assistant", "content": epAssistant])
+            // Cluster history contains real turns only; its rolling summary travels in system context.
             directTurns.append(DirectBrainTurn(role: "user", content: epUser))
             directTurns.append(DirectBrainTurn(role: "assistant", content: epAssistant))
         }
 
-        let recentWindow = Array(messages.suffix(60))
+        // Turns that fell to the floor are presence, not his words — keep them out of the
+        // history the next model sees, or it learns to repeat (or answer) the canned phrase.
+        let recentWindow = Array(messages.suffix(60)).filter { PisoLocal.motivo(daFonte: $0.source) == nil }
         // Keep full base64 pixels on up to the 2 most recent historical visual turns so follow-up questions
         // ("e ali no canto?", "compara com a foto anterior") see real pixels without bloating 60 turns.
         let recentVisualIds = Set(
@@ -347,15 +356,25 @@ extension ConversationStore {
             }
             return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
         }()
-        let clusterVoiceModel: String? = (voiceModel == "moe" || voiceModel == "local-uncensored") ? DirectBrainCredentials.openAIModel : voiceModel
+        // Local/MoE modes do not name a cluster model. Let the server choose its
+        // configured voice instead of forwarding a direct-provider model it may not serve.
+        let clusterVoiceModel = Self.clusterVoiceModel(for: voiceModel)
 
         // STREAM tokens live from /api/mobile/v1/chat/stream. The user sees the
         // companion typing as the model emits — no more 7-9s frozen wait.
         // Falls back to the buffered /chat endpoint on stream failure so the chat
         // never goes completely dark.
+        let originalUserTurn = ChatUserTurn(
+            id: userMessage.id.uuidString,
+            sessionId: persistenceConversationId,
+            content: text,
+            occurredAt: userMessage.timestamp
+        )
+        let chaoDoServidor = PisoLocal.MarcaDoChao()
         let stream = client.chatStream(
             prompt: contextualPrompt,
             system: clusterSystemInstruction,
+            userTurn: originalUserTurn,
             projectSlug: projectSlug,
             projectFamily: projectFamily,
             publicationScope: publicationScope,
@@ -393,6 +412,11 @@ extension ConversationStore {
                         self.presenceNote = text.isEmpty ? "estou com você…" : text + "…"
                     }
                 }
+            },
+            // Chão do servidor: o `done` chega antes do fim do stream, então a marca já
+            // está posta quando o laço abaixo termina.
+            onDone: { model, degraded in
+                if PisoLocal.ehChaoDoServidor(model: model, degraded: degraded) { chaoDoServidor.marcar() }
             }
         )
 
@@ -438,11 +462,16 @@ extension ConversationStore {
                 // modelo local; nem todo caminho passa pelo portão do cockpit, e
                 // esta é sempre a última parada antes da bolha.
                 let limpo = stripReasoning(streamedText)
-                messages[idx].content = PisoLocal.ehFala(limpo)
-                    ? limpo
-                    : PisoLocal.frase(PisoLocal.motivo(de: streamErr, temRede: NetworkMonitor.shared.isOnline))
                 messages[idx].isStreaming = false
-                messages[idx].source = "cloud-stream"
+                if PisoLocal.ehFala(limpo) {
+                    messages[idx].content = limpo
+                    // A frase do chão do servidor é texto válido no canal; só a marca muda.
+                    messages[idx].source = chaoDoServidor.marcado ? PisoLocal.fonte(.servidorMudo) : "cloud-stream"
+                } else {
+                    let motivo = PisoLocal.motivo(de: streamErr, temRede: NetworkMonitor.shared.isOnline)
+                    messages[idx].content = PisoLocal.frase(motivo)
+                    messages[idx].source = PisoLocal.fonte(motivo)
+                }
                 persist(message: messages[idx])
                 onCompanionTurnEnd?(messages[idx].content)
                 // A conversa NÃO espera durabilidade.
@@ -477,6 +506,7 @@ extension ConversationStore {
         let result = await client.chat(
             prompt: contextualPrompt,
             system: clusterSystemInstruction,
+            userTurn: originalUserTurn,
             projectSlug: projectSlug,
             projectFamily: projectFamily,
             publicationScope: publicationScope,
@@ -502,7 +532,9 @@ extension ConversationStore {
                 let fullText = stripReasoning(response.response ?? "")
                 messages[idx].model = response.model
                 messages[idx].tokensUsed = response.tokensUsed
-                messages[idx].source = response.source
+                // `ChatResponse` não decodifica `degraded`; todo chão do /chat traz model "floor".
+                messages[idx].source = PisoLocal.ehChaoDoServidor(model: response.model, degraded: nil)
+                    ? PisoLocal.fonte(.servidorMudo) : response.source
                 messages[idx].agentKind = response.agentKind
                 messages[idx].sessionId = response.sessionId
                 messages[idx].podName = response.podName
@@ -527,6 +559,7 @@ extension ConversationStore {
                 // que sobrava aqui era a mensagem crua do erro virando fala.
                 let motivo = PisoLocal.motivo(de: streamErr, temRede: NetworkMonitor.shared.isOnline)
                 messages[idx].content = PisoLocal.frase(motivo)
+                messages[idx].source = PisoLocal.fonte(motivo)
                 messages[idx].isStreaming = false
                 persist(message: messages[idx])
                 onCompanionTurnEnd?(nil)

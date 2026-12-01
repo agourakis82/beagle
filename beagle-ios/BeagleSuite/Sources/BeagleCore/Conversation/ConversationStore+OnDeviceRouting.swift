@@ -223,6 +223,7 @@ extension ConversationStore {
                     // O chão, não a string de erro. "Local model error: ..." já apareceu
                     // na bolha dele, em inglês, com a tipografia da carta.
                     messages[idx].content = PisoLocal.frase(.modeloLocal)
+                    messages[idx].source = PisoLocal.fonte(.modeloLocal)
                 }
             }
         }

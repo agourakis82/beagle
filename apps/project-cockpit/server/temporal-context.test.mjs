@@ -5,6 +5,7 @@ import {
   relativeTime,
   formatAgora,
   readinessPtBR,
+  valenceBandPtBR,
   kpBand,
   dstBand,
   finiteNum,
@@ -188,4 +189,52 @@ test("formatAgora: dst-only céu (kp missing)", () => {
 
 test("formatAgora: empty when nothing to say", () => {
   assert.equal(formatAgora({ ctx: null, body: {}, sky: {} }), "");
+});
+
+test("valenceBandPtBR maps HealthKit valence range", () => {
+  assert.equal(valenceBandPtBR(-0.8), "muito pesado");
+  assert.equal(valenceBandPtBR(-0.5), "pesado");
+  assert.equal(valenceBandPtBR(0.0), "neutro");
+  assert.equal(valenceBandPtBR(0.4), "leve");
+  assert.equal(valenceBandPtBR(0.8), "muito bem");
+  assert.equal(valenceBandPtBR(null), "");
+  assert.equal(valenceBandPtBR(2.0), "");
+});
+
+test("formatAgora renders live heartRate in CORPO and State of Mind in AFETO", () => {
+  const out = formatAgora({
+    ctx: CTX,
+    body: {
+      hrvMs: 42,
+      heartRate: 88,
+      readiness: "strained",
+      sleepHours: 6.0,
+      stateOfMind: -0.5,
+      stateOfMindLabel: "ansioso, estressado",
+    },
+    sky: {},
+  });
+  assert.ok(out.includes("CORPO: HRV 42ms (tenso), batimento 88 bpm, sono 6,0h."));
+  assert.ok(out.includes('AFETO: registrou-se "ansioso, estressado" hoje (valência -0,50, pesado).'));
+});
+
+test("formatAgora: midnight-crossing State of Mind (valence without label) omits 'hoje' label", () => {
+  const out = formatAgora({
+    ctx: CTX,
+    body: { heartRate: 74, stateOfMind: 0.3 },
+    sky: {},
+  });
+  assert.ok(out.includes("CORPO: batimento 74 bpm."));
+  assert.ok(out.includes("AFETO: valência registrada recente 0,30 (leve)."));
+  assert.ok(!out.includes("registrou-se"));
+});
+
+test("formatAgora ignores implausible heartRate values", () => {
+  const out = formatAgora({
+    ctx: CTX,
+    body: { heartRate: 400, flowState: "FLOW" },
+    sky: {},
+  });
+  assert.ok(out.includes("CORPO: o corpo em fluxo."));
+  assert.ok(!out.includes("bpm"));
 });

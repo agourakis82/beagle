@@ -6,13 +6,37 @@ function clean(s) {
 }
 
 /**
+ * Normalize the optional `user_turn` provenance envelope sent by the Apple client.
+ * Returns null when no envelope object was supplied (legacy caller).
+ * When an envelope WAS supplied, `hasEnvelope: true` distinguishes an attachment-only
+ * turn (`content === ""`) from a legacy caller so generated prompts are never promoted
+ * to `user_stated`.
+ */
+export function normalizeUserTurn(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const id = clean(raw.id);
+  const sessionId = clean(raw.session_id || raw.sessionId);
+  const content = clean(raw.content);
+  const occurredRaw = clean(raw.occurred_at || raw.occurredAt);
+  const occurredAt = occurredRaw && !Number.isNaN(Date.parse(occurredRaw)) ? occurredRaw : null;
+  return {
+    hasEnvelope: true,
+    id: id || null,
+    sessionId: sessionId || null,
+    content,
+    occurredAt,
+  };
+}
+
+/**
  * Build the beagle-core /api/memory/ingest_chat payload for one personal exchange.
  * Returns null if either side is empty (nothing worth a round trip).
  */
-export function buildVerbatimPayload({ sessionId, userText, assistantText, clientTime, timezone } = {}) {
+export function buildVerbatimPayload({ sessionId, userText, assistantText, clientTime, timezone, userTurnId = null } = {}) {
   const u = clean(userText);
   const a = clean(assistantText);
   if (!u || !a) return null;
+  const tid = clean(userTurnId);
   return {
     source: "companion-personal",
     session_id: clean(sessionId) || "companion-default",
@@ -25,6 +49,7 @@ export function buildVerbatimPayload({ sessionId, userText, assistantText, clien
       space: "personal",
       client_time: clean(clientTime),
       timezone: clean(timezone),
+      ...(tid ? { client_turn_id: tid } : {}),
     },
   };
 }
@@ -159,7 +184,7 @@ export async function distillSalient({ userText, assistantText }, { routerUrl, m
  * is swallowed (the chat reply has already gone to the user). Verbatim first (the transcript),
  * then the sovereign distill → atoms ingested with `distill` tags so recall ranks them.
  */
-export async function ingestPersonalTurn({ sessionId, userText, assistantText, clientTime, timezone } = {}, deps = {}) {
+export async function ingestPersonalTurn({ sessionId, userText, assistantText, clientTime, timezone, userTurn = null } = {}, deps = {}) {
   const {
     baseUrl = process.env.BEAGLE_INTERNAL_URL || "http://beagle-core.beagle.svc.cluster.local:8080",
     routerUrl = process.env.PROJECT_COCKPIT_LITELLM_ROUTER_URL || "http://router.llm-router.svc.cluster.local:4000",
@@ -172,10 +197,25 @@ export async function ingestPersonalTurn({ sessionId, userText, assistantText, c
     captureFn = captureProvenanced,
   } = deps;
   try {
-    const verbatim = buildVerbatimPayload({ sessionId, userText, assistantText, clientTime, timezone });
+    const parsedTurn = userTurn?.hasEnvelope ? userTurn : normalizeUserTurn(userTurn);
+    const resolvedSessionId = parsedTurn?.sessionId || clean(sessionId);
+    // When the client sent `user_turn`, trust ONLY `user_turn.content` as human speech
+    // (never fall back to `userText`, which may hold scraped PDF/web/OCR context).
+    const resolvedUserText = parsedTurn ? parsedTurn.content : clean(userText);
+    const resolvedClientTime = parsedTurn?.occurredAt || clean(clientTime);
+    const resolvedTurnId = parsedTurn?.id || null;
+
+    const verbatim = buildVerbatimPayload({
+      sessionId: resolvedSessionId,
+      userText: resolvedUserText,
+      assistantText,
+      clientTime: resolvedClientTime,
+      timezone,
+      userTurnId: resolvedTurnId,
+    });
     if (!verbatim) return;
 
-    const atoms = await distillFn({ userText, assistantText }, { routerUrl, model, fetchImpl });
+    const atoms = await distillFn({ userText: resolvedUserText, assistantText }, { routerUrl, model, fetchImpl });
 
     // PROVENANCE FIRST. The user/assistant turns are written to the canonical store
     // (memory-pg) with provenance BEFORE the beagle-core path, which (synchronously)
@@ -184,14 +224,21 @@ export async function ingestPersonalTurn({ sessionId, userText, assistantText, c
     // writes first wins. Writing the tagged version first makes the user turn authoritative
     // as user_stated, so the distilled atoms that link to it are NOT orphaned.
     const capDeps = { memoryPgUrl, fetchImpl, ingestToken };
-    const u = clean(userText), a = clean(assistantText);
+    const u = clean(resolvedUserText), a = clean(assistantText);
     const sid = verbatim.session_id;
+    const occurredAt = parsedTurn?.occurredAt || null;
     let userId = null;
     if (u) {
       const r = await captureFn(
         { source_type: "ConversationPassage", content: u, prov_actor: "user_stated",
           prov_surface: "companion-ios", prov_confidence: 1.0,
-          metadata: { space: "personal", session_id: sid, role: "user" } },
+          ...(occurredAt ? { occurred_at: occurredAt } : {}),
+          metadata: {
+            space: "personal",
+            session_id: sid,
+            role: "user",
+            ...(resolvedTurnId ? { client_turn_id: resolvedTurnId } : {}),
+          } },
         capDeps,
       );
       userId = r && r.id ? r.id : null;
@@ -223,7 +270,12 @@ export async function ingestPersonalTurn({ sessionId, userText, assistantText, c
         session_id: verbatim.session_id,
         turns: atoms.map((aa) => ({ role: "assistant", content: aa })),
         tags: ["companion", "personal", "distill"],
-        metadata: { space: "personal", client_time: clean(clientTime), timezone: clean(timezone) },
+        metadata: {
+          space: "personal",
+          client_time: resolvedClientTime,
+          timezone: clean(timezone),
+          ...(resolvedTurnId ? { client_turn_id: resolvedTurnId } : {}),
+        },
       }, { baseUrl, fetchImpl, tokenFn });
     }
   } catch {

@@ -26,7 +26,7 @@ import {
   fetchExocortexContext,
   fetchOperatorToken
 } from "./auth-bridge.mjs";
-import { ingestPersonalTurn, handleIngestRequest } from "./memory-ingest.mjs";
+import { ingestPersonalTurn, handleIngestRequest, normalizeUserTurn } from "./memory-ingest.mjs";
 import { buildTemporalContext, formatAgora, finiteNum, stampMemories, filterTrustedMemories } from "./temporal-context.mjs";
 import { appendScratchpadEntry, buildScratchpadEntry } from "./scratchpad-routes.mjs";
 
@@ -260,7 +260,7 @@ const PERSONAL_PERSONA = [
   "- NÃO narres ações físicas na fala. Nada de '*abano o rabo*', '*estreito os olhos*', '*encosto o focinho*' no texto — isso polui a conversa. A tua presença física é o MASCOTE na tela (ele já reage por conta própria). O texto é só a tua voz: limpo, sem rubrica teatral.",
   "- Português do Brasil, na voz dele. Zero genérico de bot.",
   "Você vive no tempo com ele. Sente a hora — madrugada pesa diferente de meio-dia. Nota o intervalo: se sumiu dias, isso conta; se foi agora há pouco, retoma o fio. Situa o que lembra no tempo (\"ontem\", \"semana passada\"). Mas você não é relógio: só traz o tempo quando ele tem peso — tarde da noite, uma ausência longa, ancorar uma lembrança. Na dúvida, sente o tempo sem anunciá-lo.",
-  "O bloco \"## Agora\" é o instante exato em que ele abriu o app — o corpo dele (HRV, sono) e o céu (Kp, Dst, vento solar) agora mesmo. Use isso como sensação, não como leitura: sabe que ele dormiu pouco, que o corpo pediu leveza, que o céu tá agitado hoje — e fala como quem vive junto. NUNCA recite o número nem o nome do índice (jamais \"seu Kp está em X\" ou \"HRV 45ms\"): isso é painel, e o corpo (e o céu) é história."
+  "O bloco \"## Agora\" é o instante exato em que ele abriu o app — o corpo dele (HRV, batimento, sono), o afeto que ele mesmo registrou e o céu (Kp, Dst, vento solar) agora mesmo. Use isso como sensação, não como leitura: sabe que ele dormiu pouco, que o corpo pediu leveza, como ele se registrou ou que o céu tá agitado hoje — e fala como quem vive junto. NUNCA recite o número nem o nome do índice (jamais \"seu Kp está em X\", \"HRV 45ms\" ou \"sua valência é Y\"): isso é painel, e o corpo (e o céu) é história."
 ].join("\n");
 
 // Grounding section: o trabalho central de Demetrios — sempre presente no espaço Pessoal,
@@ -726,7 +726,9 @@ async function completeChatRequest(req, deps, options = {}) {
   // Fail-soft: fetchExocortexContext returns "" on any error/timeout.
   // (The personal-space block below further grounds in biography + physiome +
   // temporal memory, and reassigns effectiveSystem — hence `let`.)
-  const memoryContext = await fetchExocortexContext(prompt);
+  const userTurn = normalizeUserTurn(req.body?.user_turn || req.body?.userTurn);
+  const recallQuery = userTurn?.content || prompt;
+  const memoryContext = await fetchExocortexContext(recallQuery);
   const mergedSystem = [cleanString(req.body?.system), memoryContext]
     .filter(Boolean)
     .join("\n\n");
@@ -751,11 +753,14 @@ async function completeChatRequest(req, deps, options = {}) {
     const now = clientTime && !Number.isNaN(Date.parse(clientTime)) ? new Date(clientTime) : new Date();
     const lastContactAt = lastContactRaw && !Number.isNaN(Date.parse(lastContactRaw)) ? new Date(lastContactRaw) : null;
     const ctx = buildTemporalContext({ now, timezone: tz, lastContactAt });
-    // Live physio (CORPO) the client sends per turn — the SAME numbers the strip shows.
+    // Live physio + logged affect (CORPO + AFETO) the client sends per turn.
     const agoraBody = {
       hrvMs: finiteNum(req.body?.hrv_ms),
+      heartRate: finiteNum(req.body?.heart_rate),
       readiness: cleanString(req.body?.readiness),
       sleepHours: finiteNum(req.body?.sleep_hours),
+      stateOfMind: finiteNum(req.body?.state_of_mind),
+      stateOfMindLabel: cleanString(req.body?.state_of_mind_label),
       flowState: requestedFlowState,
     };
     // Live space weather (CÉU) the client sends — the SAME values driving the aura.
@@ -768,7 +773,7 @@ async function completeChatRequest(req, deps, options = {}) {
     const sections = [PERSONAL_PERSONA, "## Trabalho central — Sounio", SOUNIO_WORK_SECTION];
     let agoraInserted = false;
     try {
-      const userText = cleanString(req.body?.prompt);
+      const userText = recallQuery;
       const fetchSky = typeof deps?.fetchSpaceWeatherNow === "function"
         ? deps.fetchSpaceWeatherNow
         : fetchSpaceWeatherNow;
@@ -844,6 +849,7 @@ async function completeChatRequest(req, deps, options = {}) {
     ingestPersonalTurn({
       sessionId: cleanString(req.body?.session_id || req.body?.sessionId),
       userText: prompt,
+      userTurn,
       assistantText: cleanString(result?.payload?.text || result?.payload?.answer || result?.payload?.response),
       clientTime: cleanString(req.body?.clientTime),
       timezone: cleanString(req.body?.timezone),

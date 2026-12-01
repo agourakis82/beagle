@@ -19,16 +19,72 @@
 //
 
 import Foundation
+import Synchronization
 
 public enum PisoLocal {
 
     /// Por que o turno caiu. Muda o que dizer — e dizer a coisa certa importa:
     /// "estou sem alcance" e "eu travei aqui" pedem respostas diferentes dele.
-    public enum Motivo {
+    public enum Motivo: String, Sendable {
         case semRede          // o aparelho sabe que está sem rede
         case servidorMudo     // há rede, o servidor não respondeu
         case modeloLocal      // o modelo do aparelho falhou
         case desconhecido
+    }
+
+    // MARK: - Marca de origem
+    //
+    // A frase do chão continua sendo a única coisa no canal de fala — a regra acima não muda.
+    // O que muda é que a INTERFACE sabe que aquilo foi o chão: `ChatMessage.source` recebe
+    // `piso-local:<motivo>`, e a bolha mostra, fora da fala, um sinal discreto com o motivo e
+    // "tentar de novo". Sem isso, uma falha de transporte ficava indistinguível de uma
+    // resposta — o oposto do que esta parede existe para garantir.
+
+    static let prefixoFonte = "piso-local"
+
+    /// Valor para `ChatMessage.source` quando o turno caiu no chão.
+    public static func fonte(_ motivo: Motivo) -> String { "\(prefixoFonte):\(motivo.rawValue)" }
+
+    /// O motivo, se esta fonte for o chão; nil para qualquer fala de verdade.
+    public static func motivo(daFonte fonte: String?) -> Motivo? {
+        guard let fonte, fonte == prefixoFonte || fonte.hasPrefix(prefixoFonte + ":") else { return nil }
+        let raw = fonte.dropFirst(prefixoFonte.count + 1)
+        return Motivo(rawValue: String(raw)) ?? .desconhecido
+    }
+
+    // MARK: - Chão do servidor
+    //
+    // O cockpit também tem um chão: quando a voz falha, ele devolve uma frase de presença
+    // enlatada ("Minha voz demorou um instante…") com `model:"floor"` (e `degraded:true`).
+    // O texto continua sendo a frase dele; o que muda é a marca, para a bolha não
+    // apresentar o chão como fala.
+
+    /// A resposta do servidor é o chão dele? Comparação exata com "floor" — nunca substring,
+    /// para não pegar um modelo cujo nome só contenha a palavra. `degraded:true` sozinho
+    /// (sem modelo) também é chão; mas `degraded:true` COM um modelo de verdade é o fallback
+    /// L2 do servidor (`tier:"L2"`, fala real de um modelo local), e não vira chão.
+    public static func ehChaoDoServidor(model: String?, degraded: Bool?) -> Bool {
+        let m = model?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if m == "floor" { return true }
+        return degraded == true && m.isEmpty
+    }
+
+    /// Ponte entre a thread do stream (onde chega o `done`) e o MainActor que fecha a bolha.
+    public final class MarcaDoChao: Sendable {
+        private let valor = Mutex(false)
+        public init() {}
+        public func marcar() { valor.withLock { $0 = true } }
+        public var marcado: Bool { valor.withLock { $0 } }
+    }
+
+    /// Rótulo curto para o sinal na bolha — diz o que falhou, sem dramatizar.
+    public static func rotulo(_ motivo: Motivo) -> String {
+        switch motivo {
+        case .semRede: return "sem rede"
+        case .servidorMudo: return "servidor não respondeu"
+        case .modeloLocal: return "modelo local falhou"
+        case .desconhecido: return "algo falhou"
+        }
     }
 
     /// Frases de presença. Curtas, na voz dele, sem prometer o que não pode

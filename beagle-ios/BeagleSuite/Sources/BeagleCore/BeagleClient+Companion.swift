@@ -7,13 +7,56 @@
 
 import Foundation
 
+/// The original human turn, independent of generated prompts and recalled context.
+public struct ChatUserTurn: Sendable {
+    public let id: String
+    public let sessionId: String
+    public let content: String
+    public let occurredAt: Date
+
+    public init(id: String, sessionId: String, content: String, occurredAt: Date) {
+        self.id = id
+        self.sessionId = sessionId
+        self.content = content
+        self.occurredAt = occurredAt
+    }
+}
+
 extension BeagleClient {
+    static func addChatPrompt(
+        prompt: String, system: String?, userTurn: ChatUserTurn?,
+        to body: inout [String: any Sendable]
+    ) {
+        // Keep retrieved documents/pages/OCR in `prompt` (user role) rather than escalating
+        // untrusted external text into `system`; `user_turn` carries the clean human speech.
+        body["prompt"] = prompt
+        if let system, !system.isEmpty { body["system"] = system }
+        addOriginalUserTurn(userTurn, to: &body)
+    }
+
+    static func addOriginalUserTurn(_ turn: ChatUserTurn?, to body: inout [String: any Sendable]) {
+        guard let turn, !turn.id.isEmpty, !turn.sessionId.isEmpty else { return }
+        if body["session_id"] == nil && body["sessionId"] == nil {
+            body["session_id"] = turn.sessionId
+        }
+        let cleanContent = turn.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? ""
+            : turn.content
+        body["user_turn"] = [
+            "id": turn.id,
+            "session_id": turn.sessionId,
+            "content": cleanContent,
+            "occurred_at": ISO8601DateFormatter().string(from: turn.occurredAt)
+        ]
+    }
+
 
     // MARK: - Chat (generic exocortex conversation)
 
     public func chat(
         prompt: String,
         system: String? = nil,
+        userTurn: ChatUserTurn? = nil,
         projectSlug: String = "sounio",
         projectFamily: ProjectFamily? = nil,
         publicationScope: PublicationScope? = nil,
@@ -38,6 +81,7 @@ extension BeagleClient {
         await llmComplete(
             prompt: prompt,
             system: system,
+            userTurn: userTurn,
             projectSlug: projectSlug,
             projectFamily: projectFamily,
             publicationScope: publicationScope,
@@ -74,6 +118,8 @@ extension BeagleClient {
         if let bz { body["bz"] = bz }
         if let voiceWpm { body["voice_speech_rate_wpm"] = voiceWpm }
         if let voicePausa { body["voice_pause_ratio"] = voicePausa }
+        // His logged State of Mind (≤6 h, with labels) and a fresh heart-rate sample (≤15 min).
+        AfetoAoVivo.aplicar(&body)
     }
 
     // MARK: - A boca
@@ -303,6 +349,7 @@ extension BeagleClient {
     public nonisolated func chatStream(
         prompt: String,
         system: String? = nil,
+        userTurn: ChatUserTurn? = nil,
         projectSlug: String = "sounio",
         projectFamily: ProjectFamily? = nil,
         publicationScope: PublicationScope? = nil,
@@ -328,18 +375,15 @@ extension BeagleClient {
         // {"event":"presence"|"phase", ...} at t≈0 and while it waits. Optional callback
         // instead of widening the stream element type, so the other call-site
         // (DailySynthesisView) keeps compiling untouched. Invoked off the main actor.
-        onPhase: (@Sendable (String, String) -> Void)? = nil
+        onPhase: (@Sendable (String, String) -> Void)? = nil,
+        // Final `done` (non-error): `model` and `degraded` as the server sent them, so the
+        // caller can tell the server's floor from real speech. Invoked before the stream ends.
+        onDone: (@Sendable (_ model: String?, _ degraded: Bool?) -> Void)? = nil
     ) -> AsyncThrowingStream<String, Error> {
-        let effectivePrompt: String
-        if let system, !system.isEmpty {
-            effectivePrompt = "System instruction:\n\(system)\n\nUser prompt:\n\(prompt)"
-        } else {
-            effectivePrompt = prompt
-        }
         let family = projectFamily ?? .fromProjectSlug(projectSlug)
         let scope = publicationScope ?? .forProjectFamily(family)
         var body: [String: any Sendable] = [
-            "prompt": effectivePrompt,
+            "prompt": prompt,
             "projectSlug": projectSlug,
             "projectFamily": family.rawValue,
             "publicationScope": scope.rawValue,
@@ -348,6 +392,7 @@ extension BeagleClient {
             "clientTime": ISO8601DateFormatter().string(from: Date()),
             "timezone": TimeZone.current.identifier
         ]
+        Self.addChatPrompt(prompt: prompt, system: system, userTurn: userTurn, to: &body)
         if let lastContactAt {
             body["lastContactAt"] = ISO8601DateFormatter().string(from: lastContactAt)
         }
@@ -428,6 +473,7 @@ extension BeagleClient {
                                         userInfo: [NSLocalizedDescriptionKey: err]))
                                     return
                                 }
+                                onDone?(obj["model"] as? String, obj["degraded"] as? Bool)
                                 continuation.finish()
                                 return
                             } else if let err = obj["error"] as? String {

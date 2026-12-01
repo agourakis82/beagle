@@ -426,7 +426,7 @@ struct ChatComposer: View {
             Image(systemName: depth.systemImage)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(depthTint)
-                .frame(width: 34, height: 34)
+                .frame(width: 44, height: 44)   // HIG minimum hit area; matches the mic button
                 .contentShape(Circle())
                 .contentTransition(.symbolEffect(.replace))
         }
@@ -514,7 +514,7 @@ struct ChatComposer: View {
             Image(systemName: attachIconName)
                 .font(.system(size: 19, weight: .medium))
                 .foregroundStyle(hasAttachment ? BeagleTheme.truthObserved : BeagleTheme.textSecondary)
-                .frame(width: 34, height: 34)
+                .frame(width: 44, height: 44)   // HIG minimum hit area; matches the mic button
                 .contentShape(Circle())
                 .contentTransition(.symbolEffect(.replace))
         }
