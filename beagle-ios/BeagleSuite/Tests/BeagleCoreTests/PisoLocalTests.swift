@@ -50,4 +50,18 @@ struct PisoLocalTests {
         marca.marcar()
         #expect(marca.marcado)
     }
+
+    @Test("Resumo episódico ignora frases do chão em turnos anteriores")
+    func rollingSummaryExcludesFloorReplies() {
+        let msgs = [
+            ChatMessage(role: .user, content: "Oi Beagle"),
+            ChatMessage(role: .assistant, content: PisoLocal.frase(.semRede), source: PisoLocal.fonte(.semRede)),
+            ChatMessage(role: .user, content: "Agora voltou"),
+            ChatMessage(role: .assistant, content: "Tô aqui contigo.", source: "cloud-stream"),
+        ]
+        let slice = ConversationStore.rollingSummarySlice(from: msgs[0..<msgs.count])
+        #expect(slice.count == 3)
+        #expect(!slice.contains(where: { $0.content == PisoLocal.frase(.semRede) }))
+        #expect(slice.last?.content == "Tô aqui contigo.")
+    }
 }

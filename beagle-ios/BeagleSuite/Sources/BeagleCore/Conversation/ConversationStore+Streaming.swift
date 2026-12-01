@@ -367,7 +367,7 @@ extension ConversationStore {
         let originalUserTurn = ChatUserTurn(
             id: userMessage.id.uuidString,
             sessionId: persistenceConversationId,
-            content: userMessage.content,
+            content: text,
             occurredAt: userMessage.timestamp
         )
         let chaoDoServidor = PisoLocal.MarcaDoChao()

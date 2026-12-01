@@ -27,26 +27,25 @@ extension BeagleClient {
         prompt: String, system: String?, userTurn: ChatUserTurn?,
         to body: inout [String: any Sendable]
     ) {
-        var context = [String]()
-        if let system, !system.isEmpty { context.append(system) }
-        if let userTurn, userTurn.content != prompt {
-            context.append(
-                "Application-provided context, not text authored or pasted by the user:\n" + prompt
-            )
-        }
-        body["prompt"] = userTurn?.content ?? prompt
-        if !context.isEmpty { body["system"] = context.joined(separator: "\n\n") }
+        // Keep retrieved documents/pages/OCR in `prompt` (user role) rather than escalating
+        // untrusted external text into `system`; `user_turn` carries the clean human speech.
+        body["prompt"] = prompt
+        if let system, !system.isEmpty { body["system"] = system }
         addOriginalUserTurn(userTurn, to: &body)
     }
 
     static func addOriginalUserTurn(_ turn: ChatUserTurn?, to body: inout [String: any Sendable]) {
-        guard let turn,
-              !turn.id.isEmpty, !turn.sessionId.isEmpty,
-              !turn.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard let turn, !turn.id.isEmpty, !turn.sessionId.isEmpty else { return }
+        if body["session_id"] == nil && body["sessionId"] == nil {
+            body["session_id"] = turn.sessionId
+        }
+        let cleanContent = turn.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? ""
+            : turn.content
         body["user_turn"] = [
             "id": turn.id,
             "session_id": turn.sessionId,
-            "content": turn.content,
+            "content": cleanContent,
             "occurred_at": ISO8601DateFormatter().string(from: turn.occurredAt)
         ]
     }

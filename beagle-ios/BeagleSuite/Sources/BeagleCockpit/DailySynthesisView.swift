@@ -84,6 +84,7 @@ struct DailySynthesisView: View {
                                 Label("Regerar", systemImage: "arrow.clockwise")
                             }
                             .tint(BeagleTheme.truthObserved)
+                            .disabled(sendingToGrokBot)
                         }
                         if !streamedText.isEmpty && !isStreaming {
                             ShareLink(
@@ -442,6 +443,7 @@ struct DailySynthesisView: View {
     }
 
     private func runSynthesis(forceRefresh: Bool) async {
+        guard !sendingToGrokBot else { return }
         let slug = cognitive.activeProjectSlug ?? "sounio"
         streamError = nil
         savedToExocortex = false

@@ -16,21 +16,33 @@ struct ChatUserTurnTests {
         #expect(evidence["content"] == original)
         #expect(evidence["id"] == "turn-1")
         #expect(evidence["session_id"] == "session-1")
+        #expect(decoded["session_id"] as? String == "session-1")
         #expect(decoded["prompt"] as? String == "generated context and history")
     }
 
-    @Test func generationKeepsSystemAndUserRolesSeparate() throws {
+    @Test func generationNeverEscalatesUntrustedContextIntoSystemRole() throws {
         let turn = ChatUserTurn(id: "turn", sessionId: "session", content: "my actual words",
                                 occurredAt: Date(timeIntervalSince1970: 1_700_000_000))
         var body: [String: any Sendable] = [:]
         BeagleClient.addChatPrompt(prompt: "retrieved document plus my actual words",
                                    system: "generated rolling summary", userTurn: turn, to: &body)
-        #expect(body["prompt"] as? String == "my actual words")
+        #expect(body["prompt"] as? String == "retrieved document plus my actual words")
         let system = try #require(body["system"] as? String)
-        #expect(system.contains("generated rolling summary"))
-        #expect(system.contains("Application-provided context"))
-        #expect(system.contains("retrieved document"))
+        #expect(system == "generated rolling summary")
+        #expect(!system.contains("retrieved document"))
+        #expect(body["session_id"] as? String == "session")
         #expect((body["user_turn"] as? [String: String])?["content"] == "my actual words")
+    }
+
+    @Test func attachmentOnlyTurnMarksEmptyHumanSpeechWithoutInventingEvidence() {
+        let turn = ChatUserTurn(id: "turn-doc", sessionId: "session-doc", content: "   ",
+                                occurredAt: Date(timeIntervalSince1970: 1_700_000_000))
+        var body: [String: any Sendable] = [:]
+        BeagleClient.addChatPrompt(prompt: "[PDF anexado: paper.pdf · 3 páginas]\nbody",
+                                   system: nil, userTurn: turn, to: &body)
+        #expect(body["system"] == nil)
+        #expect(body["session_id"] as? String == "session-doc")
+        #expect((body["user_turn"] as? [String: String])?["content"] == "")
     }
 
     @Test func syntheticRequestsKeepTheirSystemRoleWithoutInventingHumanEvidence() {
