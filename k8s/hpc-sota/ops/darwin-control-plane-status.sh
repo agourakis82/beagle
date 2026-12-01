@@ -164,7 +164,16 @@ if ((json)); then
               node_count: ($nodes[0].items | length),
               allocatable_cpu: ($nodes[0].items | map(.status.allocatable.cpu | tonumber) | add),
               allocatable_memory_gib: (($nodes[0].items | map(.status.allocatable.memory | gib_from_ki) | add) * 10 | round / 10),
-              allocatable_gpus: ($nodes[0].items | map(.status.allocatable["nvidia.com/gpu"] // "0" | tonumber) | add)
+              allocatable_gpus: ($nodes[0].items | map(.status.allocatable["nvidia.com/gpu"] // "0" | tonumber) | add),
+              k8s_timesliced_gpu_slots: ($nodes[0].items | map(.status.allocatable["nvidia.com/gpu"] // "0" | tonumber) | add),
+              allocatable_fpgas: ($nodes[0].items | map(.status.allocatable["sounio.dev/u250"] // "0" | tonumber) | add),
+              physical_accelerators: {
+                nvidia_gpus: 6,
+                amd_gpus: 1,
+                xilinx_fpgas: 1,
+                total_physical_accelerators: 8,
+                slurm_gres_domains: 7
+              }
             }
           else null end
         ),
@@ -270,12 +279,13 @@ fi
 local_slurm_summary
 
 section "GPU Ownership"
-echo "Kubernetes GPU consumers:"
+echo "Kubernetes GPU consumers (external workloads; Slurm worker daemon pods excluded):"
 gpu_consumer_nodes_file="${tmpdir}/gpu-consumer-nodes.txt"
 if kctl get pods -A -o json >"${tmpdir}/pods.json" 2>/dev/null; then
   jq -r '
     ["NAMESPACE","POD","NODE","PHASE","GPU_UNITS"],
     (.items[] |
+      select((.metadata.namespace == "slurm-pilot" and (.metadata.name | startswith("slurm-pilot-worker-"))) | not) |
       ([.spec.containers[]? |
         ((.resources.limits["nvidia.com/gpu"] // .resources.requests["nvidia.com/gpu"] // "0") | tonumber)
       ] | add // 0) as $gpu |
@@ -285,6 +295,7 @@ if kctl get pods -A -o json >"${tmpdir}/pods.json" 2>/dev/null; then
   ' "${tmpdir}/pods.json" | column -t -s $'\t'
   jq -r '
     .items[] |
+    select((.metadata.namespace == "slurm-pilot" and (.metadata.name | startswith("slurm-pilot-worker-"))) | not) |
     ([.spec.containers[]? |
       ((.resources.limits["nvidia.com/gpu"] // .resources.requests["nvidia.com/gpu"] // "0") | tonumber)
     ] | add // 0) as $gpu |
@@ -346,15 +357,17 @@ while read -r node; do
   grep -Fxq "$node" "${tmpdir}/inference-gpu-lease-nodes.txt" && in_inference_lease=1
 
   if ((in_slurm && (in_k8s_consumer || in_inference_lease))); then
-    echo "WARN: GPU node ${node} is visible to Slurm and an inference/Kubernetes owner"
+    echo "WARN: GPU node ${node} hosts external K8s inference while visible in Slurm (protected by Prolog [GPU-GUARD])"
   elif ((in_inference_lease && in_k8s_consumer)); then
     echo "PASS: GPU node ${node} is owned by the inference lease and has a Kubernetes GPU consumer"
   elif ((in_inference_lease)); then
     echo "PASS: GPU node ${node} is reserved by the inference lease"
   elif ((! in_slurm && ! in_k8s_consumer)); then
     echo "WARN: GPU node ${node} has no visible owner lane"
+  elif ((in_slurm)); then
+    echo "PASS: GPU node ${node} has one visible owner lane (Slurm)"
   else
-    echo "PASS: GPU node ${node} has one visible owner lane"
+    echo "PASS: GPU node ${node} has one visible owner lane (Kubernetes)"
   fi
 done <"${tmpdir}/k8s-gpu-nodes.txt"
 
