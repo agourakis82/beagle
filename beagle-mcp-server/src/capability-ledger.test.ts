@@ -11,6 +11,8 @@ import { defineResources } from "./resources.js";
 import { defineTools } from "./tools/index.js";
 
 test("capability ledger exposes MCP v2.5 manifest and client surfaces", () => {
+    const previousSurface = process.env.MCP_TOOL_SURFACE;
+    process.env.MCP_TOOL_SURFACE = "trusted_full";
     const previousAllowLegacy = process.env.MCP_ALLOW_LEGACY_BEARER;
     process.env.MCP_ALLOW_LEGACY_BEARER = "false";
     try {
@@ -25,6 +27,8 @@ test("capability ledger exposes MCP v2.5 manifest and client surfaces", () => {
         assert.ok(manifest.client_surfaces.some((surface) => surface.id === "chatgpt_review_safe"));
         assert.equal(manifest.destructive_actions, "locked");
     } finally {
+        if (previousSurface === undefined) delete process.env.MCP_TOOL_SURFACE;
+        else process.env.MCP_TOOL_SURFACE = previousSurface;
         if (previousAllowLegacy === undefined) {
             delete process.env.MCP_ALLOW_LEGACY_BEARER;
         } else {

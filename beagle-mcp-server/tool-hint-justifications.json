@@ -973,6 +973,66 @@
         "open_world_justification": "Writes to Beagle core only and does not interact with external providers.",
         "destructive_justification": "Promotion is append-only and does not delete, overwrite, or expose restricted content."
       }
+    },
+    "sounio_smt_check": {
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false,
+        "destructiveHint": false
+      },
+      "justifications": {
+        "read_only_justification": "Checks supplied linear arithmetic constraints for consistency and returns a result without modifying canonical memory or workflows.",
+        "open_world_justification": "Uses the private in-cluster Sounio inference service; does not publish or modify external systems.",
+        "destructive_justification": "Performs a computation without deleting, overwriting, or revoking access to records."
+      }
+    },
+    "sounio_gum_propagate": {
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false,
+        "destructiveHint": false
+      },
+      "justifications": {
+        "read_only_justification": "Computes uncertainty propagation for two supplied measurements and returns a result without modifying canonical memory or workflows.",
+        "open_world_justification": "Uses the private in-cluster Sounio inference service; does not publish or modify external systems.",
+        "destructive_justification": "Performs a computation without deleting, overwriting, or revoking access to records."
+      }
+    },
+    "sounio_causal_dsep": {
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false,
+        "destructiveHint": false
+      },
+      "justifications": {
+        "read_only_justification": "Computes conditional independence in a supplied graph and returns a result without modifying canonical memory or workflows.",
+        "open_world_justification": "Uses the private in-cluster Sounio inference service; does not publish or modify external systems.",
+        "destructive_justification": "Performs a computation without deleting, overwriting, or revoking access to records."
+      }
+    },
+    "sounio_pcs_reason": {
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false,
+        "destructiveHint": false
+      },
+      "justifications": {
+        "read_only_justification": "Integrates a supplied synthetic symptom state with the PCS solver and returns a result without modifying canonical memory or workflows.",
+        "open_world_justification": "Uses the private in-cluster Sounio inference service; does not publish or modify external systems.",
+        "destructive_justification": "Performs a computation without deleting, overwriting, or revoking access to records."
+      }
+    },
+    "sounio_theorem_prove": {
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false,
+        "destructiveHint": false
+      },
+      "justifications": {
+        "read_only_justification": "Checks a propositional derivation from supplied hypotheses and a goal and returns a result without modifying canonical memory or workflows.",
+        "open_world_justification": "Uses the private in-cluster Sounio inference service; does not publish or modify external systems.",
+        "destructive_justification": "Performs a computation without deleting, overwriting, or revoking access to records."
+      }
     }
   }
 }

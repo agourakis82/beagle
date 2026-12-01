@@ -5,6 +5,7 @@
  */
 
 import { logger } from "./logger.js";
+import { disabledToolNames } from "./tool-config.js";
 
 export interface BeagleConfig {
     baseUrl: string;
@@ -686,6 +687,15 @@ export class BeagleClient {
     }
 
     async dreamCycleStatus(): Promise<unknown> {
+        // A disabled engine must not be contacted indirectly by the combined
+        // DreamCycle tool or its resource. Core consolidation remains available.
+        if (disabledToolNames().has("beagle_memory_engine_status")) {
+            return {
+                status: "unavailable",
+                reason: "backend_disabled",
+                message: "The legacy memory engine is disabled in this deployment. Core DreamCycle status is reported separately.",
+            };
+        }
         return this.request("GET", "/v1/dreamcycle/status", undefined, 30000, this.memoryEngineUrl());
     }
 

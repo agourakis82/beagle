@@ -27,6 +27,7 @@ const AUTH_ENV_KEYS = [
     "MCP_PUBLIC_BASE_URL",
     "MCP_RESOURCE_METADATA_URL",
     "MCP_CLIENT_SURFACE",
+    "MCP_TOOL_SURFACE",
 ];
 
 test("Auth0-style JWT validation accepts scoped OAuth access tokens", async () => {
