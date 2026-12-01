@@ -12,8 +12,28 @@ if ! kubectl -n "${NS}" get "${LOGIN_TARGET}" >/dev/null 2>&1; then
   exit 1
 fi
 
+if [[ -z "${QOS_PROOF_NODE:-}" ]]; then
+  idle_nodes="$(kubectl -n "${NS}" exec "${LOGIN_TARGET}" -- sinfo -h -p gpu-orangefs -t idle -N -o "%N" 2>/dev/null | xargs || true)"
+  selected_node=""
+  for cand in gpuorangefs-5860-proxmox gpuorangefs-r770-proxmox; do
+    if grep -qw "${cand}" <<<"${idle_nodes}"; then
+      selected_node="${cand}"
+      break
+    fi
+  done
+  if [[ -z "${selected_node}" ]]; then
+    selected_node="$(awk '{print $1}' <<<"${idle_nodes}")"
+  fi
+  if [[ -z "${selected_node}" ]]; then
+    echo "[SKIP] no completely idle gpu-orangefs worker available; skipping destructive/contending QoS proof"
+    exit 0
+  fi
+  QOS_PROOF_NODE="${selected_node}"
+  echo "[auto-select] QOS_PROOF_NODE=${QOS_PROOF_NODE}"
+fi
+
 kubectl -n "${NS}" exec "${LOGIN_TARGET}" -- env \
-  QOS_PROOF_NODE="${QOS_PROOF_NODE:-gpuorangefs-r770-proxmox}" \
+  QOS_PROOF_NODE="${QOS_PROOF_NODE}" \
   QOS_PROOF_GRES="${QOS_PROOF_GRES:-gpu:1}" bash -lc '
   set -euo pipefail
   cleanup_pending_probes() {

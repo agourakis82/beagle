@@ -8,7 +8,7 @@ Use it together with:
 1. [SOVEREIGN_PROJECT_COCKPIT_BLUEPRINT.md](/home/devsounio/beagle/k8s/hpc-sota/SOVEREIGN_PROJECT_COCKPIT_BLUEPRINT.md)
 2. [SOUNIO_PROJECT_COCKPIT_BLUEPRINT.md](/home/devsounio/beagle/k8s/hpc-sota/SOUNIO_PROJECT_COCKPIT_BLUEPRINT.md)
 3. [projects/sounio/WORKSPACE_K8S.md](/home/devsounio/projects/sounio/WORKSPACE_K8S.md)
-4. [beagle/k8s/sounio-workspace-habitat/README.md](/home/devsounio/beagle/k8s/sounio-workspace-habitat/README.md)
+4. [beagle/k8s/workspace-platform/README.md](/home/devsounio/beagle/k8s/workspace-platform/README.md)
 
 ## Thesis
 

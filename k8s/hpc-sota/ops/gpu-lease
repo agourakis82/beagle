@@ -70,7 +70,22 @@ have() {
 }
 
 kctl() {
-  kubectl "$@"
+  if kubectl config current-context >/dev/null 2>&1; then
+    kubectl "$@"
+    return
+  fi
+  local kc
+  for kc in /root/.kube/config /home/devsounio/.kube/config /etc/kubernetes/admin.conf; do
+    if [[ -r "${kc}" ]] && kubectl --kubeconfig="${kc}" config current-context >/dev/null 2>&1; then
+      kubectl --kubeconfig="${kc}" "$@"
+      return
+    fi
+  done
+  if have sudo && sudo -n kubectl --kubeconfig=/etc/kubernetes/admin.conf config current-context >/dev/null 2>&1; then
+    sudo -n kubectl --kubeconfig=/etc/kubernetes/admin.conf "$@"
+    return
+  fi
+  die "unable to find a working kubectl context"
 }
 
 slurm_exec() {

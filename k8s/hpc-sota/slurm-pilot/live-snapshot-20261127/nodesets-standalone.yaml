@@ -7,17 +7,13 @@ items:
       meta.helm.sh/release-name: slurm-pilot
       meta.helm.sh/release-namespace: slurm-pilot
       sounio.dev/ephemeral-storage-remediation: r371-2026-09-24
-    creationTimestamp: "2026-04-05T13:39:28Z"
-    generation: 30
     labels:
       app.kubernetes.io/managed-by: Helm
       app.kubernetes.io/part-of: slurm
-      app.kubernetes.io/version: "25.11"
+      app.kubernetes.io/version: '25.11'
       helm.sh/chart: slurm-1.1.0-rc1
     name: slurm-pilot-worker-cpuops
     namespace: slurm-pilot
-    resourceVersion: "251093417"
-    uid: ed496ec6-30ea-491a-ba54-4211370f9fee
   spec:
     controllerRef:
       name: slurm-pilot
@@ -36,7 +32,7 @@ items:
       imagePullPolicy: IfNotPresent
       resources:
         limits:
-          cpu: "32"
+          cpu: '32'
           ephemeral-storage: 8Gi
           memory: 96Gi
         requests:
@@ -56,7 +52,7 @@ items:
         labels:
           app.kubernetes.io/managed-by: Helm
           app.kubernetes.io/part-of: slurm
-          app.kubernetes.io/version: "25.11"
+          app.kubernetes.io/version: '25.11'
           helm.sh/chart: slurm-1.1.0-rc1
       spec:
         dnsConfig:
@@ -70,7 +66,7 @@ items:
         nodeSelector:
           kubernetes.io/hostname: t560-proxmox
           kubernetes.io/os: linux
-        priorityClassName: ""
+        priorityClassName: ''
         tolerations:
         - effect: NoSchedule
           key: node-role.kubernetes.io/control-plane
@@ -85,32 +81,18 @@ items:
             type: Directory
           name: scratch
     workloadDisruptionProtection: true
-  status:
-    collisionCount: 0
-    nodeSetHash: 798c867ff8
-    observedGeneration: 30
-    selector: app.kubernetes.io/instance=slurm-pilot-worker-cpuops,app.kubernetes.io/name=slurmd
 - apiVersion: slinky.slurm.net/v1beta1
   kind: NodeSet
   metadata:
-    annotations:
-      kubectl.kubernetes.io/last-applied-configuration: |
-        {"apiVersion":"slinky.slurm.net/v1beta1","kind":"NodeSet","metadata":{"annotations":{},"labels":{"app.kubernetes.io/part-of":"slurm"},"name":"slurm-pilot-worker-dl380","namespace":"slurm-pilot"},"spec":{"controllerRef":{"name":"slurm-pilot","namespace":"slurm-pilot"},"extraConf":"Features=dl380,fpga,u250,amdgpu,k8s Gres=gpu:1,fpga:1 RealMemory=96000 CoreSpecCount=16","logfile":{"image":"docker.io/library/alpine:latest","imagePullPolicy":"IfNotPresent"},"ordinalPadding":0,"replicas":1,"revisionHistoryLimit":0,"scalingMode":"DaemonSet","slurmd":{"env":[],"image":"192.168.3.207:5003/slurmd-sounio:25.11-uid1000-git-20260720","imagePullPolicy":"IfNotPresent","resources":{"limits":{"amd.com/gpu":1,"cpu":"64","memory":"96Gi","sounio.dev/u250":1},"requests":{"amd.com/gpu":1,"cpu":"1","memory":"2Gi","sounio.dev/u250":1}},"volumeMounts":[{"mountPath":"/orangefs/training","name":"orangefs-training"}]},"taintKubeNodes":false,"template":{"spec":{"dnsConfig":{"searches":["slurm-workers-slurm-pilot.slurm-pilot.svc.cluster.local","slurm-pilot.svc.cluster.local","svc.cluster.local","cluster.local"]},"hostname":"dl380-","nodeSelector":{"kubernetes.io/hostname":"dl380-proxmox","kubernetes.io/os":"linux"},"securityContext":{"seccompProfile":{"type":"Unconfined"}},"tolerations":[{"operator":"Exists"}],"volumes":[{"hostPath":{"path":"/var/lib/cephfs-slurm/training","type":"Directory"},"name":"orangefs-training"}]}}}}
-    creationTimestamp: "2026-08-08T23:02:08Z"
-    generation: 15
     labels:
       app.kubernetes.io/part-of: slurm
     name: slurm-pilot-worker-dl380
     namespace: slurm-pilot
-    resourceVersion: "266751771"
-    uid: 185a2749-7b10-4d12-89b2-c6d9f4a2b38a
   spec:
     controllerRef:
       name: slurm-pilot
       namespace: slurm-pilot
-    extraConf: Features=dl380,fpga,u250,amdgpu,radeon,k8s,nvmescratch,fabric_arista_roce
-      Gres=gpu:radeon:1,fpga:u250:1 RealMemory=96000 MemSpecLimit=4096 CoreSpecCount=16
-      TmpDisk=190000
+    extraConf: Features=dl380,fpga,u250,amdgpu,radeon,k8s,nvmescratch,fabric_arista_roce Gres=gpu:radeon:1,fpga:u250:1 RealMemory=96000 MemSpecLimit=4096 CoreSpecCount=16 TmpDisk=190000
     logfile:
       image: docker.io/library/alpine:latest
       imagePullPolicy: IfNotPresent
@@ -125,12 +107,12 @@ items:
       resources:
         limits:
           amd.com/gpu: 1
-          cpu: "64"
+          cpu: '64'
           memory: 104Gi
           sounio.dev/u250: 1
         requests:
           amd.com/gpu: 1
-          cpu: "1"
+          cpu: '1'
           memory: 4Gi
           sounio.dev/u250: 1
       volumeMounts:
@@ -224,36 +206,18 @@ items:
     updateStrategy:
       type: OnDelete
     workloadDisruptionProtection: true
-  status:
-    availableReplicas: 1
-    collisionCount: 0
-    desired: 1
-    nodeSetHash: 5ff76d74db
-    observedGeneration: 15
-    readyReplicas: 1
-    replicas: 1
-    selector: app.kubernetes.io/instance=slurm-pilot-worker-dl380,app.kubernetes.io/name=slurmd
-    slurmAllocated: 1
 - apiVersion: slinky.slurm.net/v1beta1
   kind: NodeSet
   metadata:
-    annotations:
-      kubectl.kubernetes.io/last-applied-configuration: |
-        {"apiVersion":"slinky.slurm.net/v1beta1","kind":"NodeSet","metadata":{"annotations":{},"labels":{"app.kubernetes.io/part-of":"slurm"},"name":"slurm-pilot-worker-dl380p","namespace":"slurm-pilot"},"spec":{"controllerRef":{"name":"slurm-pilot","namespace":"slurm-pilot"},"extraConf":"Features=dl380p,cpu,x86_64,k8s,scratch RealMemory=40000 CoreSpecCount=4 TmpDisk=80000","logfile":{"image":"docker.io/library/alpine:latest","imagePullPolicy":"IfNotPresent"},"ordinalPadding":0,"replicas":1,"scalingMode":"DaemonSet","slurmd":{"env":[],"image":"192.168.3.207:5003/slurmd-sounio:25.11-uid1000-git-20260720","imagePullPolicy":"IfNotPresent","resources":{"limits":{"cpu":"96","memory":"116Gi"},"requests":{"cpu":"1","memory":"2Gi"}},"volumeMounts":[{"mountPath":"/scratch","mountPropagation":"HostToContainer","name":"scratch"}]},"taintKubeNodes":false,"template":{"spec":{"dnsConfig":{"searches":["slurm-workers-slurm-pilot.slurm-pilot.svc.cluster.local","slurm-pilot.svc.cluster.local","svc.cluster.local","cluster.local"]},"hostAliases":[{"hostnames":["slurm-pilot-controller","slurm-pilot-controller.slurm-pilot","slurm-pilot-controller.slurm-pilot.svc.cluster.local","slurm-pilot-controller-0"],"ip":"10.96.111.82"}],"hostname":"dl380p-","nodeSelector":{"kubernetes.io/hostname":"dl380p-proxmox","kubernetes.io/os":"linux"},"securityContext":{"seccompProfile":{"type":"Unconfined"}},"tolerations":[],"volumes":[{"hostPath":{"path":"/var/lib/slurm-scratch","type":"DirectoryOrCreate"},"name":"scratch"}]}},"workloadDisruptionProtection":true}}
-    creationTimestamp: "2026-10-25T09:26:05Z"
-    generation: 7
     labels:
       app.kubernetes.io/part-of: slurm
     name: slurm-pilot-worker-dl380p
     namespace: slurm-pilot
-    resourceVersion: "266748624"
-    uid: 47af4635-a515-426f-a84e-63e264044da9
   spec:
     controllerRef:
       name: slurm-pilot
       namespace: slurm-pilot
-    extraConf: Features=dl380p,cpu,x86_64,k8s,scratch,fabric_arista_roce RealMemory=102400
-      MemSpecLimit=4096 CoreSpecCount=4 TmpDisk=80000
+    extraConf: Features=dl380p,cpu,x86_64,k8s,scratch,fabric_arista_roce RealMemory=102400 MemSpecLimit=4096 CoreSpecCount=4 TmpDisk=80000
     logfile:
       image: docker.io/library/alpine:latest
       imagePullPolicy: IfNotPresent
@@ -267,10 +231,10 @@ items:
       imagePullPolicy: IfNotPresent
       resources:
         limits:
-          cpu: "96"
+          cpu: '96'
           memory: 116Gi
         requests:
-          cpu: "1"
+          cpu: '1'
           memory: 4Gi
       volumeMounts:
       - mountPath: /scratch
@@ -321,38 +285,19 @@ items:
     updateStrategy:
       type: OnDelete
     workloadDisruptionProtection: true
-  status:
-    availableReplicas: 1
-    collisionCount: 0
-    desired: 1
-    nodeSetHash: 54f8fdd97f
-    observedGeneration: 7
-    readyReplicas: 1
-    replicas: 1
-    selector: app.kubernetes.io/instance=slurm-pilot-worker-dl380p,app.kubernetes.io/name=slurmd
-    slurmIdle: 1
-    updatedReplicas: 1
 - apiVersion: slinky.slurm.net/v1beta1
   kind: NodeSet
   metadata:
-    annotations:
-      kubectl.kubernetes.io/last-applied-configuration: |
-        {"apiVersion":"slinky.slurm.net/v1beta1","kind":"NodeSet","metadata":{"annotations":{},"labels":{"app.kubernetes.io/part-of":"slurm","clusterops.darwin.dev/managed":"true"},"name":"slurm-pilot-worker-gpu5860","namespace":"slurm-pilot"},"spec":{"controllerRef":{"name":"slurm-pilot","namespace":"slurm-pilot"},"extraConf":"Features=gpuorangefs,scratch,nvmescratch,gpu,k8s,rtx4000ada,ada,vram20g,fabric_arista_roce Gres=gpu:rtx4000ada:1 TmpDisk=300000 RealMemory=163840 MemSpecLimit=8192","logfile":{"image":"docker.io/library/alpine:latest","imagePullPolicy":"IfNotPresent"},"ordinalPadding":0,"replicas":1,"revisionHistoryLimit":0,"scalingMode":"DaemonSet","slurmd":{"env":[],"image":"192.168.3.207:5003/slurmd-sounio@sha256:8e9ed8a5fcf6683ec87fc2fbde0402802338e0c785cfcfd0104d52593c2399ca","imagePullPolicy":"IfNotPresent","lifecycle":{"postStart":{"exec":{"command":["/bin/bash","-lc","ldconfig"]}}},"resources":{"limits":{"cpu":"12","memory":"180Gi"},"requests":{"cpu":"2","memory":"4Gi"}},"volumeMounts":[{"mountPath":"/orangefs/training","mountPropagation":"HostToContainer","name":"orangefs-training"},{"mountPath":"/host-nvidia/nvidia-smi","name":"host-nvidia-smi","readOnly":true},{"mountPath":"/usr/bin/nvidia-smi","name":"host-nvidia-smi","readOnly":true},{"mountPath":"/host-nvidia/libnvidia-ml.so.1","name":"host-libnvidia-ml","readOnly":true},{"mountPath":"/lib/x86_64-linux-gnu/libnvidia-ml.so.1","name":"host-libnvidia-ml","readOnly":true},{"mountPath":"/host-nvidia/libcuda.so.1","name":"host-libcuda","readOnly":true},{"mountPath":"/lib/x86_64-linux-gnu/libcuda.so.1","name":"host-libcuda","readOnly":true},{"mountPath":"/host-nvidia/libnvidia-ptxjitcompiler.so.1","name":"host-libnvidia-ptxjitcompiler","readOnly":true},{"mountPath":"/lib/x86_64-linux-gnu/libnvidia-ptxjitcompiler.so.1","name":"host-libnvidia-ptxjitcompiler","readOnly":true},{"mountPath":"/usr/lib/x86_64-linux-gnu/libnvidia-ptxjitcompiler.so.1","name":"host-libnvidia-ptxjitcompiler","readOnly":true},{"mountPath":"/scratch","mountPropagation":"HostToContainer","name":"scratch"}]},"taintKubeNodes":false,"template":{"metadata":{"labels":{"clusterops.darwin.dev/gpu5860":"true"}},"spec":{"dnsConfig":{"searches":["slurm-workers-slurm-pilot.slurm-pilot.svc.cluster.local","slurm-pilot.svc.cluster.local","svc.cluster.local","cluster.local"]},"hostname":"gpuorangefs-","imagePullSecrets":null,"nodeSelector":{"kubernetes.io/hostname":"5860-proxmox","kubernetes.io/os":"linux"},"priorityClassName":"","tolerations":[{"effect":"NoSchedule","key":"sounio.dev/pool","operator":"Equal","value":"gpu-batch"},{"effect":"NoSchedule","key":"sounio.dev/compute","operator":"Equal","value":"heavy"}],"volumes":[{"hostPath":{"path":"/var/lib/cephfs-slurm/training","type":"Directory"},"name":"orangefs-training"},{"hostPath":{"path":"/usr/bin/nvidia-smi","type":"File"},"name":"host-nvidia-smi"},{"hostPath":{"path":"/lib/x86_64-linux-gnu/libnvidia-ml.so.1","type":"File"},"name":"host-libnvidia-ml"},{"hostPath":{"path":"/lib/x86_64-linux-gnu/libcuda.so.1","type":"File"},"name":"host-libcuda"},{"hostPath":{"path":"/usr/lib/x86_64-linux-gnu/libnvidia-ptxjitcompiler.so.1","type":"File"},"name":"host-libnvidia-ptxjitcompiler"},{"hostPath":{"path":"/scratch","type":"Directory"},"name":"scratch"}]}},"updateStrategy":{"type":"OnDelete"},"workloadDisruptionProtection":true}}
-    creationTimestamp: "2026-11-30T02:47:35Z"
-    generation: 3
     labels:
       app.kubernetes.io/part-of: slurm
-      clusterops.darwin.dev/managed: "true"
+      clusterops.darwin.dev/managed: 'true'
     name: slurm-pilot-worker-gpu5860
     namespace: slurm-pilot
-    resourceVersion: "266751920"
-    uid: 914dcaeb-508f-4347-8dbf-cb54334255b5
   spec:
     controllerRef:
       name: slurm-pilot
       namespace: slurm-pilot
-    extraConf: Features=gpuorangefs,scratch,nvmescratch,gpu,k8s,rtx4000ada,ada,vram20g,fabric_arista_roce
-      Gres=gpu:rtx4000ada:1 TmpDisk=300000 RealMemory=163840 MemSpecLimit=8192
+    extraConf: Features=gpuorangefs,scratch,nvmescratch,gpu,k8s,rtx4000ada,ada,vram20g,fabric_arista_roce Gres=gpu:rtx4000ada:1 TmpDisk=300000 RealMemory=163840 MemSpecLimit=8192
     logfile:
       image: docker.io/library/alpine:latest
       imagePullPolicy: IfNotPresent
@@ -373,10 +318,10 @@ items:
             - ldconfig
       resources:
         limits:
-          cpu: "12"
+          cpu: '12'
           memory: 180Gi
         requests:
-          cpu: "2"
+          cpu: '2'
           memory: 4Gi
       volumeMounts:
       - mountPath: /orangefs/training
@@ -421,7 +366,7 @@ items:
     template:
       metadata:
         labels:
-          clusterops.darwin.dev/gpu5860: "true"
+          clusterops.darwin.dev/gpu5860: 'true'
       spec:
         dnsConfig:
           searches:
@@ -433,7 +378,7 @@ items:
         nodeSelector:
           kubernetes.io/hostname: 5860-proxmox
           kubernetes.io/os: linux
-        priorityClassName: ""
+        priorityClassName: ''
         tolerations:
         - effect: NoSchedule
           key: sounio.dev/pool
@@ -479,41 +424,25 @@ items:
     updateStrategy:
       type: OnDelete
     workloadDisruptionProtection: true
-  status:
-    availableReplicas: 1
-    collisionCount: 0
-    desired: 1
-    nodeSetHash: 54c8458876
-    observedGeneration: 3
-    readyReplicas: 1
-    replicas: 1
-    selector: app.kubernetes.io/instance=slurm-pilot-worker-gpu5860,app.kubernetes.io/name=slurmd
-    slurmIdle: 1
-    updatedReplicas: 1
 - apiVersion: slinky.slurm.net/v1beta1
   kind: NodeSet
   metadata:
     annotations:
       meta.helm.sh/release-name: slurm-pilot
       meta.helm.sh/release-namespace: slurm-pilot
-      reconcile.sounio.dev/ts: "1775394079"
-    creationTimestamp: "2026-04-05T12:46:05Z"
-    generation: 41
+      reconcile.sounio.dev/ts: '1775394079'
     labels:
       app.kubernetes.io/managed-by: Helm
       app.kubernetes.io/part-of: slurm
-      app.kubernetes.io/version: "25.11"
+      app.kubernetes.io/version: '25.11'
       helm.sh/chart: slurm-1.1.0-rc1
     name: slurm-pilot-worker-gpuorangefs
     namespace: slurm-pilot
-    resourceVersion: "266791886"
-    uid: a5d80565-df12-4076-adb5-4f2ac13b238c
   spec:
     controllerRef:
       name: slurm-pilot
       namespace: slurm-pilot
-    extraConf: Features=gpuorangefs,scratch,nvmescratch,gpu,k8s,l4,ada,vram24g,fabric_arista_roce
-      Gres=gpu:l4:1 TmpDisk=150000 RealMemory=57344 MemSpecLimit=4096
+    extraConf: Features=gpuorangefs,scratch,nvmescratch,gpu,k8s,l4,ada,vram24g,fabric_arista_roce Gres=gpu:l4:1 TmpDisk=150000 RealMemory=57344 MemSpecLimit=4096
     logfile:
       image: docker.io/library/alpine:latest
       imagePullPolicy: IfNotPresent
@@ -534,10 +463,10 @@ items:
             - ldconfig
       resources:
         limits:
-          cpu: "120"
+          cpu: '120'
           memory: 62Gi
         requests:
-          cpu: "2"
+          cpu: '2'
           memory: 4Gi
       volumeMounts:
       - mountPath: /orangefs/training
@@ -584,7 +513,7 @@ items:
         labels:
           app.kubernetes.io/managed-by: Helm
           app.kubernetes.io/part-of: slurm
-          app.kubernetes.io/version: "25.11"
+          app.kubernetes.io/version: '25.11'
           helm.sh/chart: slurm-1.1.0-rc1
       spec:
         affinity:
@@ -618,10 +547,10 @@ items:
           kubernetes.io/hostname: r770-proxmox
           kubernetes.io/os: linux
           sounio.dev/accelerator-class: gpu
-          sounio.dev/orangefs-client: "true"
+          sounio.dev/orangefs-client: 'true'
           sounio.dev/pool: gpu-batch
-          sounio.dev/slurm-worker-gpuorangefs: "true"
-        priorityClassName: ""
+          sounio.dev/slurm-worker-gpuorangefs: 'true'
+        priorityClassName: ''
         tolerations:
         - effect: NoSchedule
           key: sounio.dev/pool
@@ -667,41 +596,23 @@ items:
     updateStrategy:
       type: OnDelete
     workloadDisruptionProtection: true
-  status:
-    availableReplicas: 1
-    collisionCount: 0
-    desired: 1
-    nodeSetHash: 7fbc5bc4fd
-    observedGeneration: 41
-    readyReplicas: 1
-    replicas: 1
-    selector: app.kubernetes.io/instance=slurm-pilot-worker-gpuorangefs,app.kubernetes.io/name=slurmd
-    slurmAllocated: 1
 - apiVersion: slinky.slurm.net/v1beta1
   kind: NodeSet
   metadata:
     annotations:
-      kubectl.kubernetes.io/last-applied-configuration: |
-        {"apiVersion":"slinky.slurm.net/v1beta1","kind":"NodeSet","metadata":{"annotations":{"reconcile.sounio.dev/owner":"manual-custom-2026-05-30","reconcile.sounio.dev/purpose":"dual-GPU split nodeset for r740 heterogeneous A5000+RTX8000"},"labels":{"app.kubernetes.io/part-of":"slurm","app.kubernetes.io/version":"25.11"},"name":"slurm-pilot-worker-gpuorangefs-multi","namespace":"slurm-pilot"},"spec":{"controllerRef":{"name":"slurm-pilot","namespace":"slurm-pilot"},"extraConf":"Features=orangefs,gpu,k8s,a5000,rtx8000,ampere,turing,vram24g,vram48g,vram72g,multigpu Gres=gpu:2","logfile":{"image":"ghcr.io/slinkyproject/slurmd:25.11-ubuntu24.04","imagePullPolicy":"Always"},"ordinalPadding":0,"revisionHistoryLimit":0,"scalingMode":"DaemonSet","slurmd":{"env":[],"image":"ghcr.io/slinkyproject/slurmd:25.11-ubuntu24.04","imagePullPolicy":"Always","lifecycle":{"postStart":{"exec":{"command":["/bin/bash","-lc","ldconfig"]}}},"resources":{"limits":{"cpu":"4","memory":"8Gi"},"requests":{"cpu":"2","memory":"4Gi"}},"volumeMounts":[{"mountPath":"/orangefs/training","name":"orangefs-training"},{"mountPath":"/host-nvidia/nvidia-smi","name":"host-nvidia-smi","readOnly":true},{"mountPath":"/usr/bin/nvidia-smi","name":"host-nvidia-smi","readOnly":true},{"mountPath":"/host-nvidia/libnvidia-ml.so.1","name":"host-libnvidia-ml","readOnly":true},{"mountPath":"/lib/x86_64-linux-gnu/libnvidia-ml.so.1","name":"host-libnvidia-ml","readOnly":true},{"mountPath":"/host-nvidia/libcuda.so.1","name":"host-libcuda","readOnly":true},{"mountPath":"/lib/x86_64-linux-gnu/libcuda.so.1","name":"host-libcuda","readOnly":true},{"mountPath":"/host-nvidia/libnvidia-ptxjitcompiler.so.1","name":"host-libnvidia-ptxjitcompiler","readOnly":true},{"mountPath":"/lib/x86_64-linux-gnu/libnvidia-ptxjitcompiler.so.1","name":"host-libnvidia-ptxjitcompiler","readOnly":true},{"mountPath":"/usr/lib/x86_64-linux-gnu/libnvidia-ptxjitcompiler.so.1","name":"host-libnvidia-ptxjitcompiler","readOnly":true}]},"taintKubeNodes":false,"template":{"metadata":{"labels":{"app.kubernetes.io/part-of":"slurm","app.kubernetes.io/version":"25.11","sounio.dev/nodeset-variant":"multi-gpu"}},"spec":{"dnsConfig":{"searches":["slurm-workers-slurm-pilot.slurm-pilot.svc.cluster.local","slurm-pilot.svc.cluster.local","svc.cluster.local","cluster.local"]},"hostAliases":[{"hostnames":["slurm-pilot-accounting","slurm-pilot-accounting.slurm-pilot","slurm-pilot-accounting.slurm-pilot.svc.cluster.local"],"ip":"10.96.32.209"},{"hostnames":["slurm-pilot-controller","slurm-pilot-controller.slurm-pilot","slurm-pilot-controller.slurm-pilot.svc.cluster.local","slurm-pilot-controller-0"],"ip":"10.96.111.82"}],"hostname":"gpuorangefs-multi-","imagePullSecrets":null,"nodeSelector":{"kubernetes.io/os":"linux","sounio.dev/accelerator-class":"gpu","sounio.dev/orangefs-client":"true","sounio.dev/pool":"gpu-batch","sounio.dev/slurm-worker-gpuorangefs-multi":"true"},"priorityClassName":"","tolerations":[{"effect":"NoSchedule","key":"sounio.dev/pool","operator":"Equal","value":"gpu-batch"},{"effect":"NoSchedule","key":"sounio.dev/compute","operator":"Equal","value":"heavy"}],"volumes":[{"hostPath":{"path":"/var/lib/orangefs-lab/client-runtime/mnt/training-orangefs","type":"Directory"},"name":"orangefs-training"},{"hostPath":{"path":"/usr/bin/nvidia-smi","type":"File"},"name":"host-nvidia-smi"},{"hostPath":{"path":"/lib/x86_64-linux-gnu/libnvidia-ml.so.1","type":"File"},"name":"host-libnvidia-ml"},{"hostPath":{"path":"/lib/x86_64-linux-gnu/libcuda.so.1","type":"File"},"name":"host-libcuda"},{"hostPath":{"path":"/usr/lib/x86_64-linux-gnu/libnvidia-ptxjitcompiler.so.1","type":"File"},"name":"host-libnvidia-ptxjitcompiler"}]}},"workloadDisruptionProtection":true}}
       reconcile.sounio.dev/force: git-rollout-20260720
       reconcile.sounio.dev/owner: manual-custom-2026-05-30
-      reconcile.sounio.dev/purpose: dual-GPU split nodeset for r740 heterogeneous
-        A5000+RTX8000
-    creationTimestamp: "2026-05-30T13:43:31Z"
-    generation: 21
+      reconcile.sounio.dev/purpose: dual-GPU split nodeset for r740 heterogeneous A5000+RTX8000
     labels:
       app.kubernetes.io/part-of: slurm
-      app.kubernetes.io/version: "25.11"
+      app.kubernetes.io/version: '25.11'
     name: slurm-pilot-worker-gpuorangefs-multi
     namespace: slurm-pilot
-    resourceVersion: "266823669"
-    uid: e002334a-7b9c-40f2-8fd8-c0a03d22c5b3
   spec:
     controllerRef:
       name: slurm-pilot
       namespace: slurm-pilot
-    extraConf: Features=gpuorangefs-multi,nvmescratch,scratch,gpu,k8s,a5000,rtx8000,ampere,turing,vram24g,vram48g,vram72g,multigpu,fabric_arista_roce
-      Gres=gpu:a5000:1,gpu:quadro_rtx_8000:1 RealMemory=307200 MemSpecLimit=8192 TmpDisk=500000
+    extraConf: Features=gpuorangefs-multi,nvmescratch,scratch,gpu,k8s,a5000,rtx8000,ampere,turing,vram24g,vram48g,vram72g,multigpu,fabric_arista_roce Gres=gpu:a5000:1,gpu:quadro_rtx_8000:1 RealMemory=307200 MemSpecLimit=8192 TmpDisk=500000
     logfile:
       image: ghcr.io/slinkyproject/slurmd:25.11-ubuntu24.04
       imagePullPolicy: Always
@@ -722,10 +633,10 @@ items:
             - ldconfig
       resources:
         limits:
-          cpu: "72"
+          cpu: '72'
           memory: 320Gi
         requests:
-          cpu: "1"
+          cpu: '1'
           memory: 4Gi
       volumeMounts:
       - mountPath: /orangefs/training
@@ -771,7 +682,7 @@ items:
       metadata:
         labels:
           app.kubernetes.io/part-of: slurm
-          app.kubernetes.io/version: "25.11"
+          app.kubernetes.io/version: '25.11'
           sounio.dev/nodeset-variant: multi-gpu
       spec:
         dnsConfig:
@@ -796,10 +707,10 @@ items:
         nodeSelector:
           kubernetes.io/os: linux
           sounio.dev/accelerator-class: gpu
-          sounio.dev/orangefs-client: "true"
+          sounio.dev/orangefs-client: 'true'
           sounio.dev/pool: gpu-batch
-          sounio.dev/slurm-worker-gpuorangefs-multi: "true"
-        priorityClassName: ""
+          sounio.dev/slurm-worker-gpuorangefs-multi: 'true'
+        priorityClassName: ''
         tolerations:
         - effect: NoSchedule
           key: sounio.dev/pool
@@ -845,38 +756,19 @@ items:
     updateStrategy:
       type: OnDelete
     workloadDisruptionProtection: true
-  status:
-    availableReplicas: 1
-    collisionCount: 0
-    desired: 1
-    nodeSetHash: 6c44789775
-    observedGeneration: 21
-    readyReplicas: 1
-    replicas: 1
-    selector: app.kubernetes.io/instance=slurm-pilot-worker-gpuorangefs-multi,app.kubernetes.io/name=slurmd
-    slurmIdle: 1
-    updatedReplicas: 1
 - apiVersion: slinky.slurm.net/v1beta1
   kind: NodeSet
   metadata:
-    annotations:
-      kubectl.kubernetes.io/last-applied-configuration: |
-        {"apiVersion":"slinky.slurm.net/v1beta1","kind":"NodeSet","metadata":{"annotations":{},"creationTimestamp":"2026-08-30T09:54:03Z","generation":5,"labels":{"app.kubernetes.io/part-of":"slurm","app.kubernetes.io/version":"25.11"},"name":"slurm-pilot-worker-spark","namespace":"slurm-pilot","resourceVersion":"118651851","uid":"de6c8806-eaa2-4d6a-9c25-d9c202f298ba"},"spec":{"controllerRef":{"name":"slurm-pilot","namespace":"slurm-pilot"},"extraConf":"Features=spark,gb10,arm64,k8s,unified-memory,vram121g,nvlink Gres=gpu:gb10:1 TmpDisk=100000","logfile":{"image":"ghcr.io/slinkyproject/slurmd:25.11-ubuntu24.04","imagePullPolicy":"Always"},"ordinalPadding":0,"replicas":2,"revisionHistoryLimit":0,"scalingMode":"DaemonSet","slurmd":{"env":[],"image":"ghcr.io/slinkyproject/slurmd:25.11-ubuntu24.04","imagePullPolicy":"IfNotPresent","resources":{"limits":{"cpu":"72","memory":"400Gi","nvidia.com/gpu":"1"},"requests":{"cpu":"1","memory":"4Gi","nvidia.com/gpu":"1"}},"volumeMounts":[{"mountPath":"/scratch","mountPropagation":"HostToContainer","name":"scratch"}]},"taintKubeNodes":false,"template":{"metadata":{"labels":{"app.kubernetes.io/part-of":"slurm","app.kubernetes.io/version":"25.11","sounio.dev/nodeset-variant":"multi-gpu"}},"spec":{"dnsConfig":{"searches":["slurm-workers-slurm-pilot.slurm-pilot.svc.cluster.local","slurm-pilot.svc.cluster.local","svc.cluster.local","cluster.local"]},"hostAliases":[{"hostnames":["slurm-pilot-accounting","slurm-pilot-accounting.slurm-pilot","slurm-pilot-accounting.slurm-pilot.svc.cluster.local"],"ip":"10.96.32.209"},{"hostnames":["slurm-pilot-controller","slurm-pilot-controller.slurm-pilot","slurm-pilot-controller.slurm-pilot.svc.cluster.local","slurm-pilot-controller-0"],"ip":"10.96.111.82"}],"hostname":"gpuorangefs-multi-","nodeSelector":{"pireus.sounio.dev/slurm-enabled":"true","sounio.dev/runtime-role":"spark"},"priorityClassName":"","runtimeClassName":"nvidia","tolerations":[{"effect":"NoSchedule","key":"sounio.dev/pool","operator":"Equal","value":"gpu-batch"},{"effect":"NoSchedule","key":"sounio.dev/compute","operator":"Equal","value":"heavy"},{"effect":"NoSchedule","key":"sounio.dev/arch","operator":"Exists"},{"effect":"NoSchedule","key":"pireus.sounio.dev/spark-pair","operator":"Equal","value":"reserved"}],"volumes":[{"hostPath":{"path":"/mnt/hpc-local-nvme/slurm-scratch","type":"Directory"},"name":"scratch"}]}},"workloadDisruptionProtection":true},"status":{"collisionCount":0,"nodeSetHash":"fc94cbf5d","observedGeneration":5,"selector":"app.kubernetes.io/instance=slurm-pilot-worker-spark,app.kubernetes.io/name=slurmd"}}
-    creationTimestamp: "2026-08-30T09:54:03Z"
-    generation: 9
     labels:
       app.kubernetes.io/part-of: slurm
-      app.kubernetes.io/version: "25.11"
+      app.kubernetes.io/version: '25.11'
     name: slurm-pilot-worker-spark
     namespace: slurm-pilot
-    resourceVersion: "266409653"
-    uid: de6c8806-eaa2-4d6a-9c25-d9c202f298ba
   spec:
     controllerRef:
       name: slurm-pilot
       namespace: slurm-pilot
-    extraConf: Features=spark,gb10,arm64,k8s,unified-memory,vram121g,nvlink Gres=gpu:gb10:1
-      TmpDisk=100000 MemSpecLimit=10240
+    extraConf: Features=spark,gb10,arm64,k8s,unified-memory,vram121g,nvlink Gres=gpu:gb10:1 TmpDisk=100000 MemSpecLimit=10240
     logfile:
       image: ghcr.io/slinkyproject/slurmd:25.11-ubuntu24.04
       imagePullPolicy: Always
@@ -890,13 +782,13 @@ items:
       imagePullPolicy: IfNotPresent
       resources:
         limits:
-          cpu: "72"
+          cpu: '72'
           memory: 400Gi
-          nvidia.com/gpu: "1"
+          nvidia.com/gpu: '1'
         requests:
-          cpu: "1"
+          cpu: '1'
           memory: 4Gi
-          nvidia.com/gpu: "1"
+          nvidia.com/gpu: '1'
       volumeMounts:
       - mountPath: /scratch
         mountPropagation: HostToContainer
@@ -906,7 +798,7 @@ items:
       metadata:
         labels:
           app.kubernetes.io/part-of: slurm
-          app.kubernetes.io/version: "25.11"
+          app.kubernetes.io/version: '25.11'
           sounio.dev/nodeset-variant: multi-gpu
       spec:
         dnsConfig:
@@ -929,9 +821,9 @@ items:
           ip: 10.96.111.82
         hostname: gpuorangefs-multi-
         nodeSelector:
-          pireus.sounio.dev/slurm-enabled: "true"
+          pireus.sounio.dev/slurm-enabled: 'true'
           sounio.dev/runtime-role: spark
-        priorityClassName: ""
+        priorityClassName: ''
         runtimeClassName: nvidia
         tolerations:
         - effect: NoSchedule
@@ -957,17 +849,5 @@ items:
     updateStrategy:
       type: OnDelete
     workloadDisruptionProtection: true
-  status:
-    availableReplicas: 2
-    collisionCount: 0
-    desired: 2
-    nodeSetHash: 695d469fd7
-    observedGeneration: 9
-    readyReplicas: 2
-    replicas: 2
-    selector: app.kubernetes.io/instance=slurm-pilot-worker-spark,app.kubernetes.io/name=slurmd
-    slurmIdle: 2
-    updatedReplicas: 2
 kind: List
-metadata:
-  resourceVersion: ""
+metadata: {}

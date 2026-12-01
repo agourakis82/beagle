@@ -38,7 +38,16 @@ die() {
 kctl() {
   if kubectl config current-context >/dev/null 2>&1; then
     kubectl "$@"
-  elif sudo -n kubectl --kubeconfig=/etc/kubernetes/admin.conf config current-context >/dev/null 2>&1; then
+    return
+  fi
+  local kc
+  for kc in /root/.kube/config /home/devsounio/.kube/config /etc/kubernetes/admin.conf; do
+    if [[ -r "${kc}" ]] && kubectl --kubeconfig="${kc}" config current-context >/dev/null 2>&1; then
+      kubectl --kubeconfig="${kc}" "$@"
+      return
+    fi
+  done
+  if command -v sudo >/dev/null 2>&1 && sudo -n kubectl --kubeconfig=/etc/kubernetes/admin.conf config current-context >/dev/null 2>&1; then
     sudo -n kubectl --kubeconfig=/etc/kubernetes/admin.conf "$@"
   else
     die "unable to find a working kubectl context"

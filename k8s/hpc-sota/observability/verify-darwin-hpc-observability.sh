@@ -184,7 +184,7 @@ check_statefulset_ready() {
 
 check_dashboard_configmap() {
   local name="$1"
-  local label
+  local label body
 
   label="$("${KCTL[@]}" -n darwin-platform get cm "$name" -o jsonpath='{.metadata.labels.grafana_dashboard}' 2>/dev/null || true)"
   if [[ "$label" == "1" ]]; then
@@ -192,6 +192,24 @@ check_dashboard_configmap() {
   else
     fail "dashboard configmap/$name missing grafana_dashboard=1"
   fi
+
+  body="$("${KCTL[@]}" -n darwin-platform get cm "$name" -o jsonpath='{.data}' 2>/dev/null || true)"
+  case "$name" in
+    darwin-dashboard-hpc-control-room)
+      if grep -q 'dl380-proxmox' <<<"$body" && grep -q 'spark-8e54' <<<"$body"; then
+        pass "dashboard $name includes full 7-node compute roster"
+      else
+        fail "dashboard $name missing dl380-proxmox or spark-8e54 in Compute Nodes Ready"
+      fi
+      ;;
+    darwin-dashboard-sounio-dev-loop|darwin-dashboard-sounio-compiler-pipeline)
+      if grep -q 'sounio-workspace-control' <<<"$body"; then
+        pass "dashboard $name tracks sounio-workspace-control"
+      else
+        fail "dashboard $name does not reference sounio-workspace-control"
+      fi
+      ;;
+  esac
 }
 
 query_prometheus_targets() {

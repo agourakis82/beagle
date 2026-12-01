@@ -23,7 +23,7 @@ fi
 
 {
   echo "[$(date --iso-8601=seconds)] starting Slurm QoS validation"
-  sudo QOS_PROOF_NODE="${QOS_PROOF_NODE:-gpuorangefs-r770-proxmox}" \
+  sudo -E env QOS_PROOF_NODE="${QOS_PROOF_NODE:-}" \
     QOS_PROOF_GRES="${QOS_PROOF_GRES:-gpu:1}" \
     bash "${REPO_ROOT}/scripts/59-prove-burst-priority.sh"
   echo "--- current-run artifacts verified above ---"

@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ "${DARWIN_ALLOW_RETIRED_PVFS2:-0}" != "1" ]]; then
+  echo "RETIRED: PVFS2/OrangeFS host build, tuning, and island scripts are superseded by the 4.50 TiB kernel CephFS shared data plane (/var/lib/cephfs-slurm/training -> /orangefs/training)." >&2
+  echo "Use: /home/devsounio/beagle/k8s/hpc-sota/ops/supercomputer-readiness/orangefs-capacity-doctor.sh" >&2
+  echo "(Set DARWIN_ALLOW_RETIRED_PVFS2=1 only for historical inspection.)" >&2
+  exit 2
+fi
+
 BASE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROOF_SCRIPT="$BASE/prove-t560-5860-two-node.sh"
 K8S_MANIFEST="$BASE/k8s/pod-orangefs-r740-canary.yaml"

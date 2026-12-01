@@ -5,8 +5,12 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -z "${KUBECONFIG_PATH:-}" ]]; then
   if [[ -r /etc/kubernetes/admin.conf ]]; then
     KUBECONFIG_PATH=/etc/kubernetes/admin.conf
+  elif [[ -r /root/.kube/config ]]; then
+    KUBECONFIG_PATH=/root/.kube/config
   elif [[ -r "${HOME}/.kube/config" ]]; then
     KUBECONFIG_PATH="${HOME}/.kube/config"
+  elif [[ -r /home/devsounio/.kube/config ]]; then
+    KUBECONFIG_PATH=/home/devsounio/.kube/config
   else
     KUBECONFIG_PATH=/etc/kubernetes/admin.conf
   fi

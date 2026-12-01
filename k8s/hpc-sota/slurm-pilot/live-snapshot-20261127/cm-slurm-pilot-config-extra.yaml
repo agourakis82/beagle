@@ -1,0 +1,33 @@
+apiVersion: v1
+data:
+  cgroup.conf: |
+    CgroupPlugin=cgroup/v2
+    IgnoreSystemd=yes
+    ConstrainCores=yes
+    ConstrainRAMSpace=yes
+    ConstrainDevices=yes
+    ConstrainSwapSpace=yes
+  gres.conf: |
+    NodeName=gpuorangefs-5860-proxmox Name=gpu Type=rtx4000ada File=/dev/nvidia0
+    NodeName=gpuorangefs-r770-proxmox Name=gpu Type=l4 File=/dev/nvidia0
+    NodeName=gpuorangefs-multi-r740-proxmox Name=gpu Type=a5000 File=/dev/nvidia0
+    NodeName=gpuorangefs-multi-r740-proxmox Name=gpu Type=quadro_rtx_8000 File=/dev/nvidia1
+    NodeName=gpuorangefs-multi-spark-3c59 Name=gpu Type=gb10 File=/dev/nvidia0
+    NodeName=gpuorangefs-multi-spark-8e54 Name=gpu Type=gb10 File=/dev/nvidia0
+    NodeName=dl380-dl380-proxmox Name=gpu Type=radeon File=/dev/dri/renderD129
+    NodeName=dl380-dl380-proxmox Name=fpga Type=u250 MultipleFiles=/dev/xclmgmt55296,/dev/dri/renderD128
+  job_container.conf: |
+    # per-job private /tmp + /var/tmp on node NVMe /scratch; keep /dev/shm on genuine RAM tmpfs for NCCL/OpenMPI SHM
+    AutoBasePath=true
+    Dirs=/tmp,/var/tmp
+    NodeName=dl380-dl380-proxmox BasePath=/scratch/slurm
+    NodeName=dl380p-dl380p-proxmox BasePath=/scratch/slurm
+    NodeName=gpuorangefs-r770-proxmox BasePath=/scratch/slurm
+    NodeName=gpuorangefs-5860-proxmox BasePath=/scratch/slurm
+    NodeName=gpuorangefs-multi-r740-proxmox BasePath=/scratch/slurm
+    NodeName=cpuops-t560-proxmox BasePath=/scratch/slurm
+    NodeName=ALL BasePath=/var/lib/slurm-jobtmp
+kind: ConfigMap
+metadata:
+  name: slurm-pilot-config-extra
+  namespace: slurm-pilot

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib-kubeconfig.sh"
+
 NS="${NS:-slurm-pilot}"
 KUBE_NS="${KUBE_NS:-kube-system}"
 NODE=""
@@ -8,6 +10,16 @@ AUTO_ADMIT="${AUTO_ADMIT:-0}"
 AUTO_QUARANTINE="${AUTO_QUARANTINE:-0}"
 KEEP_NETCHECK_POD="${KEEP_NETCHECK_POD:-0}"
 SMOKE_TIMEOUT_SECS="${SMOKE_TIMEOUT_SECS:-120}"
+
+default_slurm_node_name() {
+  case "$1" in
+    r740-proxmox|spark-8e54|spark-3c59) printf 'gpuorangefs-multi-%s\n' "$1" ;;
+    dl380-proxmox)  printf 'dl380-dl380-proxmox\n' ;;
+    dl380p-proxmox) printf 'dl380p-dl380p-proxmox\n' ;;
+    t560-proxmox)   printf 'cpuops-t560-proxmox\n' ;;
+    *)              printf 'gpuorangefs-%s\n' "$1" ;;
+  esac
+}
 
 usage() {
   cat <<'EOF'
@@ -56,6 +68,7 @@ fi
 
 RUN_ID="gpuorangefs-gate-${NODE}-$(date -u +%Y%m%dT%H%M%SZ)"
 NETCHECK_POD="gogate-$(date -u +%H%M%S)"
+SLURM_NODE="${SLURM_NODE:-$(default_slurm_node_name "${NODE}")}"
 SMOKE_OUT="/orangefs/training/sounio/slurm-smokes/${RUN_ID}"
 
 cleanup() {
@@ -155,7 +168,7 @@ cat > /tmp/${RUN_ID}.sbatch <<'EOF'
 #!/bin/bash
 #SBATCH -J ${RUN_ID}
 #SBATCH -p gpu-orangefs
-#SBATCH -w ${NODE}
+#SBATCH -w ${SLURM_NODE}
 #SBATCH --gres=gpu:1
 #SBATCH -N 1
 #SBATCH -n 1

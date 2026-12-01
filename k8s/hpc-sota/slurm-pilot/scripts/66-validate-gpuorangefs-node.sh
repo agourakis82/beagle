@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ -z "${KUBECONFIG_PATH:-}" ]]; then
-  if [[ -f "${HOME}/.kube/config" ]]; then
-    KUBECONFIG_PATH="${HOME}/.kube/config"
-  else
-    KUBECONFIG_PATH="/etc/kubernetes/admin.conf"
-  fi
-fi
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib-kubeconfig.sh"
 default_slurm_node_name() {
   case "$1" in
     r740-proxmox|spark-8e54|spark-3c59) printf 'gpuorangefs-multi-%s\n' "$1" ;;

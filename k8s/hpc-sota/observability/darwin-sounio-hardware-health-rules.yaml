@@ -80,7 +80,7 @@ spec:
     - alert: DarwinNodeNotReadyOther
       annotations:
         summary: Nó {{ $labels.node }} NotReady há 5m (complementa DarwinNodeNotReady)
-      expr: max by (node) (kube_node_status_condition{condition="Ready",status="true",node!~"t560-proxmox|r770-proxmox|5860-proxmox"})
+      expr: max by (node) (kube_node_status_condition{condition="Ready",status="true",node!~"t560-proxmox|r770-proxmox|5860-proxmox|r740-proxmox|dl380-proxmox|dl380p-proxmox|spark-8e54|spark-3c59"})
         < 1
       for: 5m
       labels:
@@ -89,8 +89,10 @@ spec:
       annotations:
         summary: Job {{ $labels.namespace }}/{{ $labels.job_name }} falhou (complementa
           DarwinInfraCronJobJobFailed)
-      expr: max by (namespace, job_name) (kube_job_status_failed{namespace!~"slurm-pilot|beagle|beagle-memory-lab|etcd-backup|ceph-snapshots|upstream-lab|pireus-ci"})
-        > 0
+      expr: (max by (namespace, job_name) (kube_job_status_failed{namespace!~"slurm-pilot|beagle|beagle-memory-lab|etcd-backup|ceph-snapshots|upstream-lab|pireus-ci"})
+        > 0)
+        and on (namespace, job_name)
+        (max by (namespace, job_name) (kube_job_status_start_time) > (time() - 3600))
       for: 15m
       labels:
         severity: warning

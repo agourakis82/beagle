@@ -54,7 +54,7 @@ spec:
         runbook: /home/devsounio/beagle/k8s/hpc-sota/observability/README.md
         verify: /home/devsounio/beagle/k8s/hpc-sota/observability/verify-darwin-hpc-observability.sh
     - alert: DarwinSounioHabitatLastTerminationOOMKilled
-      expr: max(kube_pod_container_status_last_terminated_reason{namespace="beagle",pod="sounio-workspace-control-0",container!="POD",reason="OOMKilled"}) > 0
+      expr: (max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace="beagle",pod="sounio-workspace-control-0",container!="POD",reason="OOMKilled"}) > 0) and on (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace="beagle",pod="sounio-workspace-control-0",container!="POD"}[2h]) > 0)
       for: 10m
       labels:
         domain: workspace
@@ -156,7 +156,7 @@ spec:
         runbook: /home/devsounio/beagle/k8s/hpc-sota/observability/README.md
         verify: /home/devsounio/beagle/k8s/hpc-sota/observability/verify-darwin-hpc-observability.sh
     - alert: DarwinSounioCompilerLastTerminationOOMKilled
-      expr: max(kube_pod_container_status_last_terminated_reason{namespace="beagle",pod="sounio-workspace-control-0",container!="POD",reason="OOMKilled"}) > 0
+      expr: (max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace="beagle",pod="sounio-workspace-control-0",container!="POD",reason="OOMKilled"}) > 0) and on (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace="beagle",pod="sounio-workspace-control-0",container!="POD"}[2h]) > 0)
       for: 10m
       labels:
         severity: warning

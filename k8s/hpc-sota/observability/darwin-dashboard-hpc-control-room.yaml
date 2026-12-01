@@ -328,7 +328,7 @@ data:
                 "steps": [
                   { "color": "red" },
                   { "color": "orange", "value": 1 },
-                  { "color": "green", "value": 3 }
+                  { "color": "green", "value": 7 }
                 ]
               }
             },
@@ -343,7 +343,7 @@ data:
             "textMode": "auto"
           },
           "targets": [
-            { "expr": "sum(kube_node_status_condition{condition=\"Ready\",status=\"true\",node=~\"5860-proxmox|r740-proxmox|r770-proxmox\"})", "instant": true, "refId": "A" }
+            { "expr": "sum(kube_node_status_condition{condition=\"Ready\",status=\"true\",node=~\"5860-proxmox|r740-proxmox|r770-proxmox|dl380-proxmox|dl380p-proxmox|spark-8e54|spark-3c59\"})", "instant": true, "refId": "A" }
           ],
           "title": "Compute Nodes Ready",
           "type": "stat"

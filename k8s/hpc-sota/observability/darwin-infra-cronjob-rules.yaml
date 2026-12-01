@@ -68,7 +68,7 @@ spec:
             label_replace(
               (
                 time() - max by (namespace, cronjob) (
-                  kube_cronjob_status_last_successful_time{namespace=~"slurm-pilot|beagle|beagle-memory-lab", cronjob=~"reaper-keeper|companion-health|memory-pg-drift-check|memory-pg-capture-health|physiome-space-weather|schumann-extract|sounio-workspace-governance|beagle-memory-reindex|evicted-cleanup"}
+                  kube_cronjob_status_last_successful_time{namespace=~"slurm-pilot|beagle|beagle-memory-lab", cronjob=~"clusterops-health-watch|sounio-lanes-ensure|sounio-loomd-ensure|companion-health|memory-pg-drift-check|memory-pg-capture-health|physiome-space-weather|schumann-extract|sounio-workspace-governance|beagle-memory-reindex|evicted-cleanup"}
                 ) > 3600
               )
               and on (namespace, cronjob)
@@ -94,7 +94,7 @@ spec:
             label_replace(
               (
                 time() - max by (namespace, cronjob) (
-                  kube_cronjob_status_last_successful_time{namespace="beagle", cronjob=~"memory-pg-backup|memory-pg-promote"}
+                  kube_cronjob_status_last_successful_time{namespace="beagle", cronjob=~"memory-pg-backup|memory-pg-promote|darwin-alert-path-guard"}
                 ) > 28800
               )
               and on (namespace, cronjob)

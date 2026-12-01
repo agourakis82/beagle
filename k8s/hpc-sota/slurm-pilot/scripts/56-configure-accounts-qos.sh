@@ -17,18 +17,11 @@ kubectl -n "${NS}" exec "${LOGIN_TARGET}" -- bash -lc '
 
   ensure_qos() {
     local name="$1"
-    local priority="$2"
-    local max_jobs="$3"
-    local max_tres="$4"
-    local grp_tres="${5:-}"
-
+    shift
     if ! sacctmgr -nP list qos format=Name | cut -d"|" -f1 | grep -qx "${name}"; then
-      if [[ -n "${grp_tres}" ]]; then
-        sacctmgr -i add qos "${name}" Priority="${priority}" MaxJobsPU="${max_jobs}" MaxTRESPerUser="${max_tres}" GrpTRES="${grp_tres}" Flags=DenyOnLimit
-      else
-        sacctmgr -i add qos "${name}" Priority="${priority}" MaxJobsPU="${max_jobs}" MaxTRESPerUser="${max_tres}" Flags=DenyOnLimit
-      fi
+      sacctmgr -i add qos "${name}" "$@"
     fi
+    sacctmgr -i modify qos where Name="${name}" set "$@"
   }
 
   ensure_account() {
@@ -45,17 +38,15 @@ kubectl -n "${NS}" exec "${LOGIN_TARGET}" -- bash -lc '
     fi
   }
 
-  ensure_qos normal 50 8 "cpu=32,mem=128G"
-  ensure_qos burst 300 1 "cpu=16,gres/gpu=1,mem=64G" "gres/gpu=2"
-  ensure_qos long 25 2 "cpu=16,mem=64G"
-  ensure_qos cpuops 100 4 "cpu=16,mem=64G"
-  ensure_qos gpuorangefs 200 2 "gres/gpu=1,cpu=16,mem=64G" "gres/gpu=2"
-
-  sacctmgr -i modify qos where Name=normal set Priority=50
-  sacctmgr -i modify qos where Name=burst set Priority=300 MaxJobsPU=1 MaxTRESPerUser=cpu=16,gres/gpu=1,mem=64G GrpTRES=gres/gpu=2 Flags=DenyOnLimit
-  sacctmgr -i modify qos where Name=long set Priority=25 MaxJobsPU=2 MaxTRESPerUser=cpu=16,mem=64G Flags=DenyOnLimit
-  sacctmgr -i modify qos where Name=cpuops set Priority=100 MaxJobsPU=4 MaxTRESPerUser=cpu=16,mem=64G Flags=DenyOnLimit
-  sacctmgr -i modify qos where Name=gpuorangefs set Priority=200 MaxJobsPU=2 MaxTRESPerUser=cpu=16,gres/gpu=1,mem=64G GrpTRES=gres/gpu=2 Flags=DenyOnLimit
+  # Canonical live QOS hierarchy synchronized with live-snapshot-20261127/qos-table.txt
+  ensure_qos normal Priority=50 Preempt=serving PreemptMode=cluster
+  ensure_qos cpuops Priority=100 Preempt=serving PreemptMode=cluster MaxJobsPU=8 MaxTRESPerUser=cpu=256,mem=400G Flags=DenyOnLimit
+  ensure_qos gpuorangefs Priority=200 Preempt=serving PreemptMode=cluster MaxJobsPU=8 GrpTRES=gres/fpga=1,gres/gpu=6 MaxTRESPerUser=cpu=256,gres/fpga=1,gres/gpu=4,mem=512G Flags=DenyOnLimit
+  ensure_qos burst Priority=300 Preempt=serving PreemptMode=cluster MaxJobsPU=4 GrpTRES=gres/fpga=1,gres/gpu=6 MaxTRESPerUser=cpu=256,gres/fpga=1,gres/gpu=4,mem=512G Flags=DenyOnLimit
+  ensure_qos long Priority=25 Preempt=serving PreemptMode=cluster MaxJobsPU=4 MaxTRESPerUser=cpu=256,mem=400G Flags=DenyOnLimit
+  ensure_qos selfcompile Priority=150 PreemptMode=cluster MaxTRESPerUser=cpu=256,mem=512G MaxWall=12:00:00 Flags=DenyOnLimit
+  ensure_qos serving Priority=5 PreemptMode=requeue
+  ensure_qos pireus-agent Priority=0 PreemptMode=cluster MaxJobsPU=1 MaxSubmitPU=6 MaxWall=00:30:00 Flags=DenyOnLimit
 
   ensure_account lab "" "supercomputing lab umbrella account"
   ensure_account pbpk lab "PBPK workloads"
@@ -86,7 +77,7 @@ kubectl -n "${NS}" exec "${LOGIN_TARGET}" -- bash -lc '
   sacctmgr -i modify account where Name=plruntime set QOS+=gpuorangefs,burst,normal DefaultQOS=gpuorangefs
 
   echo "---QOS---"
-  sacctmgr list qos format=Name,Priority,MaxJobsPU,GrpTRES,MaxTRESPerUser,Flags
+  sacctmgr list qos format=Name,Priority,MaxJobsPU,GrpTRES,MaxTRESPerUser,MaxSubmitPU,MaxWall,Flags
   echo "---ACCOUNTS---"
   sacctmgr list account format=Account,ParentName,Descr,Organization,Fairshare,QOS,DefaultQOS
   echo "---USERS---"
