@@ -80,13 +80,13 @@ fi
 
 section "Resource Flavors"
 flavors="$(resource_count resourceflavors.kueue.x-k8s.io)"
-if [[ "${flavors}" -ge 3 ]]; then
+if [[ "${flavors}" -ge 10 ]]; then
   pass "ResourceFlavors exist (${flavors})"
 else
-  fail "ResourceFlavors are incomplete (${flavors})"
+  fail "ResourceFlavors are incomplete (${flavors}/10)"
 fi
 
-for flavor in gpu-l4 gpu-rtx-a5000 gpu-rtx-4000-ada; do
+for flavor in cpu-any cpu-batch-r770 cpu-tas gpu-any gpu-l4 gpu-rtx-a5000 gpu-rtx-4000-ada gpu-quadro-rtx-8000 gpu-gb10 fpga-u250; do
   if kctl get resourceflavors.kueue.x-k8s.io "${flavor}" >/dev/null 2>&1; then
     pass "ResourceFlavor/${flavor} exists"
   else
