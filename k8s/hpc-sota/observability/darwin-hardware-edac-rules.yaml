@@ -1,0 +1,19 @@
+# Captured from live darwin-platform cluster in Phase 16 (2026-12-01) for GitOps parity.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: darwin-observability
+    release: darwin-observability
+  name: darwin-hardware-edac-rules
+  namespace: darwin-platform
+spec:
+  groups:
+  - name: darwin-hardware-edac
+    rules:
+    - expr: max by (node, controller) (node_edac_uncorrectable_errors_total{job="darwin-node-exporter",node!=""})
+      record: darwin:node_edac_uncorrectable_errors_since_boot
+    - expr: max_over_time(darwin:node_edac_uncorrectable_errors_since_boot[24h])
+      record: darwin:node_edac_uncorrectable_peak_24h
+    - expr: max by (node) (changes(node_boot_time_seconds{job="darwin-node-exporter",node!=""}[24h]))
+      record: darwin:node_reboots_24h

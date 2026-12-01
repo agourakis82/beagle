@@ -26,7 +26,7 @@ spec:
       annotations:
         description: '{{ $labels.node }} has not been Ready for at least 5 minutes.'
         summary: Darwin node is not Ready
-      expr: max by (node) (kube_node_status_condition{condition="Ready",status="true",node=~"t560-proxmox|r770-proxmox|5860-proxmox"})
+      expr: max by (node) (kube_node_status_condition{condition="Ready",status="true",node=~"t560-proxmox|r770-proxmox|r740-proxmox|5860-proxmox|dl380-proxmox|dl380p-proxmox|spark-8e54|spark-3c59"})
         < 1
       for: 5m
       labels:

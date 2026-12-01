@@ -1,0 +1,54 @@
+# Captured from live darwin-platform cluster in Phase 16 (2026-12-01) for GitOps parity.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: darwin-observability
+    release: darwin-observability
+  name: darwin-dl380-scratch-capacity
+  namespace: darwin-platform
+spec:
+  groups:
+  - name: darwin-dl380-scratch-capacity
+    rules:
+    - expr: |
+        1 - (
+          node_filesystem_avail_bytes{job="darwin-node-exporter",node="dl380-proxmox",mountpoint="/scratch",fstype="xfs"}
+          /
+          node_filesystem_size_bytes{job="darwin-node-exporter",node="dl380-proxmox",mountpoint="/scratch",fstype="xfs"}
+        )
+      record: darwin:dl380_scratch_used:ratio
+    - alert: DarwinDL380ScratchCapacityWarning
+      annotations:
+        description: Verifique o espaço livre no XFS do worker Slurm e os diretórios
+          com maior crescimento.
+        summary: O /scratch do DL380 atingiu 75% de uso
+      expr: darwin:dl380_scratch_used:ratio >= 0.75 and darwin:dl380_scratch_used:ratio
+        < 0.85
+      for: 10m
+      labels:
+        domain: storage
+        severity: warning
+    - alert: DarwinDL380ScratchCapacityCritical
+      annotations:
+        description: Confira os jobs ativos e o consumo do volume XFS do worker para
+          liberar capacidade.
+        summary: O /scratch do DL380 atingiu 85% de uso
+      expr: darwin:dl380_scratch_used:ratio >= 0.85
+      for: 5m
+      labels:
+        domain: storage
+        severity: critical
+    - alert: DarwinDL380ScratchMountUnavailable
+      annotations:
+        description: Confira a montagem pelo UUID do HGST e o acesso do worker Slurm
+          antes de reenfileirar jobs.
+        summary: O XFS do /scratch do DL380 está ausente ou somente leitura
+      expr: |
+        up{job="darwin-node-exporter",node="dl380-proxmox"} == 1
+        unless on(node)
+        node_filesystem_readonly{job="darwin-node-exporter",node="dl380-proxmox",mountpoint="/scratch",fstype="xfs"} == 0
+      for: 2m
+      labels:
+        domain: storage
+        severity: critical

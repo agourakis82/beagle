@@ -64,7 +64,15 @@ local_kubectl_available() {
     return $?
   fi
 
-  "${kubectl_bin}" get --raw=/version >/dev/null 2>&1
+  if "${kubectl_bin}" get --raw=/version >/dev/null 2>&1; then
+    return 0
+  fi
+
+  if command -v sudo >/dev/null 2>&1 && sudo -n "${kubectl_bin}" --kubeconfig=/etc/kubernetes/admin.conf get --raw=/version >/dev/null 2>&1; then
+    return 0
+  fi
+
+  return 1
 }
 
 lab_ops_mode() {
@@ -116,6 +124,14 @@ _lab_local_kubectl() {
   kc="$(resolve_local_kubeconfig 2>/dev/null || true)"
   if [[ -n "${kc}" ]]; then
     KUBECONFIG="${kc}" "${kubectl_bin}" "$@"
+    return 0
+  fi
+  if "${kubectl_bin}" config current-context >/dev/null 2>&1; then
+    "${kubectl_bin}" "$@"
+    return 0
+  fi
+  if command -v sudo >/dev/null 2>&1 && sudo -n "${kubectl_bin}" --kubeconfig=/etc/kubernetes/admin.conf config current-context >/dev/null 2>&1; then
+    sudo -n "${kubectl_bin}" --kubeconfig=/etc/kubernetes/admin.conf "$@"
     return 0
   fi
   "${kubectl_bin}" "$@"
@@ -240,12 +256,14 @@ lab_orangefs_status_local() {
   while IFS= read -r pod; do
     [[ -n "${pod}" ]] || continue
     pod_name="${pod#pod/}"
-    node_name="$(lab_kctl -n slurm-pilot get pod "${pod_name}" -o jsonpath='{.spec.nodeName}')"
+    node_name="$(lab_kctl -n slurm-pilot get pod "${pod_name}" -o jsonpath='{.spec.nodeName}' 2>/dev/null || true)"
     echo "-- ${pod_name} (${node_name}) --"
-    lab_kctl -n slurm-pilot exec "${pod_name}" -c slurmd -- sh -lc '
+    if ! timeout 15 lab_kctl -n slurm-pilot exec "${pod_name}" -c slurmd -- sh -lc '
       hostname
-      df -Th /orangefs/training /scratch 2>/dev/null || df -Th /orangefs 2>/dev/null || true
-    '
+      timeout 8 df -Th /orangefs/training /scratch 2>/dev/null || timeout 8 df -Th /orangefs 2>/dev/null || true
+    ' </dev/null; then
+      echo "[warn] timed out inspecting ${pod_name} (${node_name})"
+    fi
     echo
   done <<< "${pods}"
 

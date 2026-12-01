@@ -18,7 +18,7 @@ BASE_HOME=/workspace/.home/openvscode-server
 REPO=/workspace/sounio
 SESSION="${SOUNIO_HERD_SESSION:-sounio-herd}"
 HERDR="$BASE_HOME/.local/bin/herdr"
-LANES="repo claude-1 claude-2 claude-3 codex-1 codex-2 codex-3 kimi-cli1 kimi-cli2 grok-cli1 grok-cli2"
+LANES="repo claude-1 claude-2 claude-3 codex-1 codex-2 codex-3 kimi-cli1 kimi-cli2"
 
 h() { "$HERDR" --session "$SESSION" "$@"; }
 
@@ -28,7 +28,7 @@ kind_for() {
     claude-*)  echo claude ;;
     codex-*)   echo codex ;;
     kimi-cli*) echo kimi ;;
-    grok-cli*) echo grok ;;
+    grok-cli*) echo "ERROR: grok is quarantined (2026-08-02 security policy)" >&2; return 1 ;;
     *)         echo "" ;;
   esac
 }

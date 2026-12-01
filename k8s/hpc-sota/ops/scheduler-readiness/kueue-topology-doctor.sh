@@ -99,6 +99,41 @@ for flavor in cpu-any cpu-batch-r770 cpu-tas gpu-any gpu-l4 gpu-rtx-a5000 gpu-rt
   fi
 done
 
+rf_tmp="$(mktemp /tmp/kueue-rf.XXXXXX.json)"
+nodes_tmp="$(mktemp /tmp/kueue-nodes.XXXXXX.json)"
+trap 'rm -f "${rf_tmp}" "${nodes_tmp}"' EXIT
+if kctl get resourceflavors.kueue.x-k8s.io -o json >"${rf_tmp}" 2>/dev/null && kctl get nodes -o json >"${nodes_tmp}" 2>/dev/null; then
+  if ! python3 - "${rf_tmp}" "${nodes_tmp}" <<'PY'
+import json, sys
+rfs = json.load(open(sys.argv[1], encoding="utf-8")).get("items", [])
+nodes = json.load(open(sys.argv[2], encoding="utf-8")).get("items", [])
+schedulable = []
+for n in nodes:
+    if n.get("spec", {}).get("unschedulable"):
+        continue
+    conds = {c["type"]: c["status"] for c in n.get("status", {}).get("conditions", [])}
+    if conds.get("Ready") == "True":
+        schedulable.append((n["metadata"]["name"], n["metadata"].get("labels", {})))
+
+bad = 0
+for rf in rfs:
+    name = rf["metadata"]["name"]
+    req = rf.get("spec", {}).get("nodeLabels") or {}
+    matched = [n for n, lbls in schedulable if all(lbls.get(k) == v for k, v in req.items())]
+    if matched:
+        print(f"PASS: ResourceFlavor/{name} matches {len(matched)} schedulable Ready node(s): {','.join(matched)}")
+    else:
+        print(f"FAIL: ResourceFlavor/{name} matches 0 schedulable Ready nodes (selector={req})")
+        bad += 1
+sys.exit(1 if bad else 0)
+PY
+  then
+    failures=$((failures + 1))
+  fi
+else
+  warn "Unable to inspect ResourceFlavor node matching"
+fi
+
 section "Topology And Admission"
 topologies="$(resource_count topologies.kueue.x-k8s.io)"
 admission_checks="$(resource_count admissionchecks.kueue.x-k8s.io)"

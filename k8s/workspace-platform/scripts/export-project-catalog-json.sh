@@ -102,4 +102,9 @@ find "${CATALOG_DIR}" -mindepth 2 -maxdepth 2 -type f -name '*.env' | sort | whi
   )
 done
 
+if ! jq -e '(map(.projectSlug) | length) == (map(.projectSlug) | unique | length)' "${tmp_json}" >/dev/null; then
+  echo "duplicate projectSlug detected in ${CATALOG_DIR}" >&2
+  exit 1
+fi
+
 jq '{ generatedAt: now | todate, projects: . }' "${tmp_json}" > "${OUT_FILE}"

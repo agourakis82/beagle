@@ -23,7 +23,7 @@ BASE_HOME=/workspace/.home/openvscode-server
 REPO=/workspace/sounio
 SESSION="${SOUNIO_TMUX_SESSION:-sounio-dev}"
 LANE_SHELL="$BASE_HOME/bin/sounio-lane-shell"
-LANES="repo claude-1 claude-2 claude-3 codex-1 codex-2 codex-3 kimi-cli1 kimi-cli2 grok-cli1 grok-cli2"
+LANES="repo claude-1 claude-2 claude-3 codex-1 codex-2 codex-3 kimi-cli1 kimi-cli2"
 
 # o .zshenv já exporta isto, mas o script pode ser chamado de um shell que não o
 # leu (bash não-interativo). Sem isto, o tmux procura o socket no lugar errado —
@@ -44,7 +44,7 @@ cmd_for() {
     claude-*)  echo claude ;;
     codex-*)   echo codex ;;
     kimi-cli*) echo kimi ;;
-    grok-cli*) echo grok ;;
+    grok-cli*) echo "ERROR: grok is quarantined (2026-08-02 security policy)" >&2; return 1 ;;
     *)         echo "" ;;
   esac
 }

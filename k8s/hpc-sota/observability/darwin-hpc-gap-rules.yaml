@@ -1,0 +1,64 @@
+# Captured from live darwin-platform cluster in Phase 16 (2026-12-01) for GitOps parity.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: darwin-observability
+    release: darwin-observability
+  name: darwin-hpc-gap-rules
+  namespace: darwin-platform
+spec:
+  groups:
+  - name: darwin-hpc-gap
+    rules:
+    - alert: DarwinGpuXidError
+      annotations:
+        summary: GPU Xid {{ $value }} em {{ $labels.Hostname }}
+      expr: DCGM_FI_DEV_XID_ERRORS != 0 and DCGM_FI_DEV_XID_ERRORS != 43 and DCGM_FI_DEV_XID_ERRORS
+        != 63
+      for: 1m
+      labels:
+        severity: critical
+    - alert: DarwinSparkUnifiedMemoryLow
+      annotations:
+        summary: Memória unificada <8% em {{ $labels.instance }}
+      expr: (node_memory_MemAvailable_bytes{instance=~"10\\.100\\.100\\.5(4|9):.*"}
+        / node_memory_MemTotal_bytes{instance=~"10\\.100\\.100\\.5(4|9):.*"}) < 0.08
+      for: 3m
+      labels:
+        severity: warning
+    - alert: DarwinNodeKernelOOM
+      annotations:
+        summary: OOM kill do kernel em {{ $labels.instance }}
+      expr: increase(node_vmstat_oom_kill[10m]) > 0
+      labels:
+        severity: warning
+    - alert: DarwinSlurmctldDown
+      annotations:
+        summary: slurmctld sem métricas/indisponível
+      expr: absent(up{job=~".*slurm-pilot-controller.*"} == 1)
+      for: 5m
+      labels:
+        severity: critical
+    - alert: DarwinApiserverClientCertExpiringSoon
+      annotations:
+        summary: Certificado cliente do apiserver expira em <14d
+      expr: apiserver_client_certificate_expiration_seconds_count > 0 and on(job)
+        histogram_quantile(0.01, sum by (job, le) (rate(apiserver_client_certificate_expiration_seconds_bucket[5m])))
+        < 1209600
+      labels:
+        severity: warning
+    - alert: DarwinGb10GpuTempHigh
+      annotations:
+        summary: GB10 {{ $labels.node }} a {{ $value }}C
+      expr: gb10_gpu_temp_celsius > 85
+      for: 5m
+      labels:
+        severity: warning
+    - alert: DarwinGb10SmiDown
+      annotations:
+        summary: nvidia-smi falhando em {{ $labels.node }}
+      expr: gb10_smi_up == 0
+      for: 5m
+      labels:
+        severity: critical

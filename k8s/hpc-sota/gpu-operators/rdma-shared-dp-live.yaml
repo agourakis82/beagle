@@ -1,0 +1,126 @@
+apiVersion: v1
+data:
+  config.json: |
+    {
+      "periodicUpdateInterval": 300,
+      "configList": [
+        {
+          "resourceName": "sounio_gpu_fabric",
+          "rdmaHcaMax": 1000,
+          "selectors": {
+            "vendors": ["15b3"],
+            "deviceIDs": ["1017", "1019"]
+          }
+        }
+      ]
+    }
+kind: ConfigMap
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"v1","data":{"config.json":"{\n  \"periodicUpdateInterval\": 300,\n  \"configList\": [\n    {\n      \"resourceName\": \"sounio_gpu_fabric\",\n      \"rdmaHcaMax\": 1000,\n      \"selectors\": {\n        \"vendors\": [\"15b3\"],\n        \"deviceIDs\": [\"1017\", \"1019\"]\n      }\n    }\n  ]\n}\n"},"kind":"ConfigMap","metadata":{"annotations":{},"name":"rdma-devices","namespace":"kube-system"}}
+  creationTimestamp: "2026-04-04T10:54:51Z"
+  name: rdma-devices
+  namespace: kube-system
+  resourceVersion: "267918973"
+  uid: e1f22aba-621d-4fb5-927a-b2c43a592153
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  annotations:
+    deprecated.daemonset.template.generation: "5"
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"apps/v1","kind":"DaemonSet","metadata":{"annotations":{},"name":"rdma-shared-dp-ds","namespace":"kube-system"},"spec":{"selector":{"matchLabels":{"name":"rdma-shared-dp-ds"}},"template":{"metadata":{"labels":{"name":"rdma-shared-dp-ds"}},"spec":{"affinity":{"nodeAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":{"nodeSelectorTerms":[{"matchExpressions":[{"key":"sounio.dev/accelerator","operator":"Exists"}]}]}}},"containers":[{"image":"ghcr.io/mellanox/k8s-rdma-shared-dev-plugin:v1.5.3","imagePullPolicy":"IfNotPresent","name":"k8s-rdma-shared-dp-ds","securityContext":{"privileged":true},"volumeMounts":[{"mountPath":"/var/lib/kubelet/device-plugins","name":"device-plugin","readOnly":false},{"mountPath":"/var/lib/kubelet/plugins_registry","name":"plugins-registry","readOnly":false},{"mountPath":"/k8s-rdma-shared-dev-plugin","name":"config"},{"mountPath":"/dev/","name":"devs"}]}],"hostNetwork":true,"priorityClassName":"system-node-critical","tolerations":[{"effect":"NoSchedule","operator":"Exists"},{"effect":"NoExecute","operator":"Exists"}],"volumes":[{"hostPath":{"path":"/var/lib/kubelet/device-plugins"},"name":"device-plugin"},{"hostPath":{"path":"/var/lib/kubelet/plugins_registry"},"name":"plugins-registry"},{"configMap":{"items":[{"key":"config.json","path":"config.json"}],"name":"rdma-devices"},"name":"config"},{"hostPath":{"path":"/dev/"},"name":"devs"}]}}}}
+  creationTimestamp: "2026-04-04T10:54:51Z"
+  generation: 5
+  name: rdma-shared-dp-ds
+  namespace: kube-system
+  resourceVersion: "267922097"
+  uid: 3d940796-0253-4c82-b107-d132bcbbb39f
+spec:
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      name: rdma-shared-dp-ds
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/restartedAt: "2026-12-01T11:47:37-03:00"
+      labels:
+        name: rdma-shared-dp-ds
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: sounio.dev/accelerator
+                operator: Exists
+      containers:
+      - image: ghcr.io/mellanox/k8s-rdma-shared-dev-plugin:v1.5.3
+        imagePullPolicy: IfNotPresent
+        name: k8s-rdma-shared-dp-ds
+        resources: {}
+        securityContext:
+          privileged: true
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /var/lib/kubelet/device-plugins
+          name: device-plugin
+        - mountPath: /var/lib/kubelet/plugins_registry
+          name: plugins-registry
+        - mountPath: /k8s-rdma-shared-dev-plugin
+          name: config
+        - mountPath: /dev/
+          name: devs
+      dnsPolicy: ClusterFirst
+      hostNetwork: true
+      priorityClassName: system-node-critical
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+      tolerations:
+      - effect: NoSchedule
+        key: sounio.dev/pool
+        operator: Equal
+        value: gpu-batch
+      - effect: NoSchedule
+        key: sounio.dev/compute
+        operator: Equal
+        value: heavy
+      volumes:
+      - hostPath:
+          path: /var/lib/kubelet/device-plugins
+          type: ""
+        name: device-plugin
+      - hostPath:
+          path: /var/lib/kubelet/plugins_registry
+          type: ""
+        name: plugins-registry
+      - configMap:
+          defaultMode: 420
+          items:
+          - key: config.json
+            path: config.json
+          name: rdma-devices
+        name: config
+      - hostPath:
+          path: /dev/
+          type: ""
+        name: devs
+  updateStrategy:
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+    type: RollingUpdate
+status:
+  currentNumberScheduled: 3
+  desiredNumberScheduled: 3
+  numberAvailable: 3
+  numberMisscheduled: 0
+  numberReady: 3
+  observedGeneration: 5
+  updatedNumberScheduled: 3

@@ -68,8 +68,10 @@ warn() {
 }
 
 kctl() {
-  if have sudo && sudo -n test -r /etc/kubernetes/admin.conf 2>/dev/null; then
-    sudo -n env KUBECONFIG=/etc/kubernetes/admin.conf kubectl "$@"
+  if kubectl config current-context >/dev/null 2>&1; then
+    kubectl "$@"
+  elif have sudo && sudo -n kubectl --kubeconfig=/etc/kubernetes/admin.conf config current-context >/dev/null 2>&1; then
+    sudo -n kubectl --kubeconfig=/etc/kubernetes/admin.conf "$@"
   else
     kubectl "$@"
   fi

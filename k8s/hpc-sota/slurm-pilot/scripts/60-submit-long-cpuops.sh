@@ -18,7 +18,7 @@ kubectl -n "${NS}" exec "${LOGIN_TARGET}" -- bash -lc '
   cat >/tmp/long-cpuops.sbatch <<EOF
 #!/usr/bin/env bash
 #SBATCH -J cpu-long
-#SBATCH -p cpu-ops
+#SBATCH -p cpu-hpc
 #SBATCH -A pbpk
 #SBATCH --qos=long
 #SBATCH -N 1

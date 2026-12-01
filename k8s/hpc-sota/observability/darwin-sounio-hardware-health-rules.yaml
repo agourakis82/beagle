@@ -1,0 +1,96 @@
+# Captured from live darwin-platform cluster in Phase 16 (2026-12-01) for GitOps parity.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: darwin-observability
+    release: darwin-observability
+  name: darwin-sounio-hardware-health-rules
+  namespace: darwin-platform
+spec:
+  groups:
+  - name: darwin-sounio-hardware-health
+    rules:
+    - alert: DarwinNodeHwmonTempWarning
+      annotations:
+        summary: '{{ $labels.node }} {{ $labels.chip }} a {{ $value }} °C (>= crit-10)'
+      expr: node_hwmon_temp_celsius{chip!~"thermal_thermal_zone.*|platform_coretemp.*"}
+        >= on(instance, chip, sensor) (node_hwmon_temp_crit_celsius{chip!~"thermal_thermal_zone.*|platform_coretemp.*"}
+        - 10)
+      for: 15m
+      labels:
+        severity: warning
+    - alert: DarwinNodeHwmonTempCritical
+      annotations:
+        summary: '{{ $labels.node }} {{ $labels.chip }} a {{ $value }} °C (>= crit-5)'
+      expr: node_hwmon_temp_celsius{chip!~"thermal_thermal_zone.*|platform_coretemp.*"}
+        >= on(instance, chip, sensor) (node_hwmon_temp_crit_celsius{chip!~"thermal_thermal_zone.*|platform_coretemp.*"}
+        - 5)
+      for: 5m
+      labels:
+        severity: critical
+    - alert: DarwinNodeAcpitzTempWarning
+      annotations:
+        summary: acpitz {{ $labels.node }} a {{ $value }} °C (>95)
+      expr: max by (node) (node_hwmon_temp_celsius{chip=~"thermal_thermal_zone.*"})
+        > 95
+      for: 15m
+      labels:
+        severity: warning
+    - alert: DarwinNodeAcpitzTempCritical
+      annotations:
+        summary: acpitz {{ $labels.node }} a {{ $value }} °C (>100)
+      expr: max by (node) (node_hwmon_temp_celsius{chip=~"thermal_thermal_zone.*"})
+        > 100
+      for: 5m
+      labels:
+        severity: critical
+    - alert: DarwinNodeIpmiCardTempWarning
+      annotations:
+        summary: IPMI {{ $labels.sensor }} {{ $labels.node }} a {{ $value }} °C (>100)
+      expr: max by (node, sensor) (node_ipmi_temp_celsius{sensor!~".*(Inlet|Zone).*"})
+        > 100
+      for: 10m
+      labels:
+        severity: warning
+    - alert: DarwinNodeIpmiCardTempCritical
+      annotations:
+        summary: IPMI {{ $labels.sensor }} {{ $labels.node }} a {{ $value }} °C (>105)
+      expr: max by (node, sensor) (node_ipmi_temp_celsius{sensor!~".*(Inlet|Zone).*"})
+        > 105
+      for: 5m
+      labels:
+        severity: critical
+    - alert: DarwinSparkAcpitzAsymmetry
+      annotations:
+        summary: Diferença acpitz entre Sparks = {{ $value }} °C (>20)
+      expr: abs(max(node_hwmon_temp_celsius{node="spark-3c59",chip=~"thermal_thermal_zone.*"})
+        - max(node_hwmon_temp_celsius{node="spark-8e54",chip=~"thermal_thermal_zone.*"}))
+        > 20
+      for: 30m
+      labels:
+        severity: info
+    - alert: DarwinExporterRestarting
+      annotations:
+        summary: Exporter {{ $labels.pod }} reiniciou {{ $value }} vezes em 1h
+      expr: sum by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace="darwin-observability-system",pod=~"darwin-(node|dcgm)-exporter-.*"}[1h]))
+        > 2
+      labels:
+        severity: warning
+    - alert: DarwinNodeNotReadyOther
+      annotations:
+        summary: Nó {{ $labels.node }} NotReady há 5m (complementa DarwinNodeNotReady)
+      expr: max by (node) (kube_node_status_condition{condition="Ready",status="true",node!~"t560-proxmox|r770-proxmox|5860-proxmox"})
+        < 1
+      for: 5m
+      labels:
+        severity: critical
+    - alert: DarwinJobFailedOther
+      annotations:
+        summary: Job {{ $labels.namespace }}/{{ $labels.job_name }} falhou (complementa
+          DarwinInfraCronJobJobFailed)
+      expr: max by (namespace, job_name) (kube_job_status_failed{namespace!~"slurm-pilot|beagle|beagle-memory-lab|etcd-backup|ceph-snapshots|upstream-lab|pireus-ci"})
+        > 0
+      for: 15m
+      labels:
+        severity: warning

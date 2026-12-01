@@ -74,17 +74,17 @@ if pick_kubectl; then
     [[ -n "${pod}" ]] || continue
     worker_count=$((worker_count + 1))
     echo "--- ${pod} ---"
-    if ! "${KCTL[@]}" -n slurm-pilot exec "${pod}" -- bash -lc "
+    if ! timeout 15 "${KCTL[@]}" -n slurm-pilot exec "${pod}" -- bash -lc "
       set -euo pipefail
-      line=\$(findmnt -T '${SLURM_WORKER_MOUNT}' -n -o FSTYPE,SIZE,AVAIL,USED 2>/dev/null | tail -n 1 || true)
+      line=\$(timeout 8 findmnt -T '${SLURM_WORKER_MOUNT}' -n -o FSTYPE,SIZE,AVAIL,USED 2>/dev/null | tail -n 1 || true)
       if [[ -z \"\${line}\" ]]; then
-        line=\$(df -hT '${SLURM_WORKER_MOUNT}' | awk 'NR==2 {print \$2,\$3,\$5,\$4}')
+        line=\$(timeout 8 df -hT '${SLURM_WORKER_MOUNT}' | awk 'NR==2 {print \$2,\$3,\$5,\$4}')
       fi
       echo \"shared: \${line}\"
       echo \"\${line}\" | grep -qE '^(ceph|fuse\\.ceph-fuse)'
-      scratch_line=\$(df -hT /scratch 2>/dev/null | awk 'NR==2 {print \$2,\$3,\$5,\$6}')
+      scratch_line=\$(timeout 8 df -hT /scratch 2>/dev/null | awk 'NR==2 {print \$2,\$3,\$5,\$6}')
       echo 'scratch: '\${scratch_line}
-    "; then
+    " </dev/null; then
       echo "WARN: shared CephFS check failed in ${pod}"
       worker_failures=$((worker_failures + 1))
     fi

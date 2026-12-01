@@ -38,13 +38,13 @@ SLUG="${LANE_SLUG:-$(date +%Y%m%d)}"
 if [ -z "${LANES:-}" ]; then
   # `repo` is deliberately excluded: it is the operator's own shell, and the shared tree with its
   # uncommitted work is exactly what he opens it to inspect.
-  live="$(tmux ls -F '#{session_name}' 2>/dev/null | grep -vx repo | tr '\n' ' ')"
+  live="$(tmux ls -F '#{session_name}' 2>/dev/null | grep -vE '^(repo|grok-cli.*)$' | tr '\n' ' ')"
   if [ -n "$live" ]; then
     # shellcheck disable=SC2206
     LANES=($live)
     echo "lanes:       from tmux ($(echo "$live" | wc -w | tr -d ' ') live)"
   else
-    LANES=(claude-1 claude-2 claude-3 codex-1 codex-2 codex-3 kimi-cli1 kimi-cli2 grok-cli1 grok-cli2)
+    LANES=(claude-1 claude-2 claude-3 codex-1 codex-2 codex-3 kimi-cli1 kimi-cli2)
     echo "lanes:       tmux não respondeu — usando a lista fixa (pode estar velha)"
   fi
 else

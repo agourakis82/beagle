@@ -1,0 +1,64 @@
+# Captured from live darwin-platform cluster in Phase 16 (2026-12-01) for GitOps parity.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: darwin-observability
+    release: darwin-observability
+  name: darwin-etcd-backup-monitoring
+  namespace: darwin-platform
+spec:
+  groups:
+  - name: darwin-etcd-backup
+    rules:
+    - expr: |
+        time() - max by (namespace, cronjob) (
+          kube_cronjob_status_last_successful_time{namespace="clusterops-archive",cronjob=~"darwin-etcd-(snapshot|offceph)"}
+        )
+      record: darwin:etcd_backup_success_age_seconds
+    - alert: DarwinEtcdBackupStale
+      annotations:
+        summary: '{{ $labels.cronjob }} sem sucesso há mais de sete horas'
+      expr: darwin:etcd_backup_success_age_seconds > 25200
+      for: 5m
+      labels:
+        domain: disaster-recovery
+        notification_tier: clusterops-local
+        severity: warning
+    - alert: DarwinEtcdBackupNeverSucceeded
+      annotations:
+        summary: '{{ $labels.cronjob }} ainda não registrou uma execução bem-sucedida'
+      expr: |
+        (time() - max by (namespace, cronjob) (
+          kube_cronjob_created{namespace="clusterops-archive",cronjob=~"darwin-etcd-(snapshot|offceph)"}
+        ) > 1800)
+        unless on (namespace, cronjob) darwin:etcd_backup_success_age_seconds
+      for: 5m
+      labels:
+        domain: disaster-recovery
+        notification_tier: clusterops-local
+        severity: warning
+    - alert: DarwinEtcdBackupSuspended
+      annotations:
+        summary: '{{ $labels.cronjob }} está suspenso'
+      expr: |
+        max by (namespace, cronjob) (
+          kube_cronjob_spec_suspend{namespace="clusterops-archive",cronjob=~"darwin-etcd-(snapshot|offceph)"}
+        ) == 1
+      for: 5m
+      labels:
+        domain: disaster-recovery
+        notification_tier: clusterops-local
+        severity: warning
+    - alert: DarwinEtcdBackupMissing
+      annotations:
+        summary: '{{ $labels.cronjob }} não aparece nas métricas do Kubernetes'
+      expr: |
+        absent(kube_cronjob_info{namespace="clusterops-archive",cronjob="darwin-etcd-snapshot"})
+        or
+        absent(kube_cronjob_info{namespace="clusterops-archive",cronjob="darwin-etcd-offceph"})
+      for: 5m
+      labels:
+        domain: disaster-recovery
+        notification_tier: clusterops-local
+        severity: warning

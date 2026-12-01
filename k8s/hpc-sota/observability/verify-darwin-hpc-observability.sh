@@ -15,8 +15,18 @@ pick_kubectl() {
     return
   fi
 
-  if command -v sudo >/dev/null 2>&1 && sudo -n kubectl --kubeconfig "$KUBECONFIG_PATH" version --request-timeout=5s >/dev/null 2>&1; then
-    KCTL=(sudo kubectl --kubeconfig "$KUBECONFIG_PATH")
+  if [[ -r "${HOME}/.kube/config" ]] && kubectl --kubeconfig "${HOME}/.kube/config" version --request-timeout=5s >/dev/null 2>&1; then
+    KCTL=(kubectl --kubeconfig "${HOME}/.kube/config")
+    return
+  fi
+
+  if kubectl version --request-timeout=5s >/dev/null 2>&1; then
+    KCTL=(kubectl)
+    return
+  fi
+
+  if command -v sudo >/dev/null 2>&1 && sudo -n kubectl --kubeconfig="$KUBECONFIG_PATH" version --request-timeout=5s >/dev/null 2>&1; then
+    KCTL=(sudo -n kubectl --kubeconfig="$KUBECONFIG_PATH")
     return
   fi
 
@@ -125,7 +135,9 @@ check_rules_captured() {
     fi
   done < <("${KCTL[@]}" -n darwin-platform get prometheusrule \
              -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null)
-  [ "$missing" -eq 0 ] && pass "todas as PrometheusRules do cluster estão versionadas"
+  if [ "$missing" -eq 0 ]; then
+    pass "todas as PrometheusRules do cluster estão versionadas"
+  fi
 }
 
 check_namespace() {

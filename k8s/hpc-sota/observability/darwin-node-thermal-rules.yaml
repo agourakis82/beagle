@@ -1,0 +1,93 @@
+# Captured from live darwin-platform cluster in Phase 16 (2026-12-01) for GitOps parity.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  annotations:
+    sounio.dev/porque: 'DarwinNodeIntakeAirHot media a coisa errada ate 26-ago-2026.
+      Ela usava um proxy (GPU quente + GPU ociosa) porque nao havia metrica de entrada
+      de ar quando foi escrita. Hoje ha: o coletor IPMI exporta node_ipmi_temp_celsius
+      e os limiares declarados pelo proprio BMC. O proxy disparava no r770 com a L4
+      a 68C enquanto o ar de entrada estava a 20C -- treze graus ABAIXO do primeiro
+      limiar do iDRAC. A L4 e passiva e roda quente por projeto. Agora a regra compara
+      o inlet real contra o limiar do fabricante.'
+  labels:
+    app.kubernetes.io/part-of: darwin-observability
+    release: darwin-observability
+  name: darwin-node-thermal-rules
+  namespace: darwin-platform
+spec:
+  groups:
+  - name: darwin.node-thermal
+    rules:
+    - alert: DarwinNodeIntakeAirHot
+      annotations:
+        description: O sensor {{ $labels.sensor }} de {{ $labels.node }} marca {{
+          $value }}C, a menos de 5C do primeiro limiar declarado pelo BMC do proprio
+          equipamento. Isso mede o ar que entra no chassi, nao a temperatura de componente.
+          Verificar obstrucao na frente do rack, recirculacao de ar quente da traseira,
+          e a temperatura da sala.
+        summary: Ar de entrada quente em {{ $labels.node }}
+      expr: |
+        node_ipmi_temp_celsius{sensor=~"Inlet Temp|[0-9]+-Inlet Ambient"}
+          >= on(node, sensor)
+        (
+          min by(node, sensor) (
+            node_ipmi_temp_threshold_celsius{sensor=~"Inlet Temp|[0-9]+-Inlet Ambient"}
+          ) - 5
+        )
+      for: 10m
+      labels:
+        domain: hardware
+        notification_tier: real-incident
+        severity: warning
+    - alert: DarwinNodeIntakeAirRecirculation
+      annotations:
+        description: '{{ $labels.node }} esta puxando ar {{ $value }}C mais quente
+          que o no mais frio da frota. Diferenca grande entre nos indica ar quente
+          recirculando no rack ou fluxo bloqueado, e nao sala quente -- se fosse a
+          sala, todos subiriam juntos.'
+        summary: Gradiente de entrada de ar em {{ $labels.node }} (suspeita de recirculacao)
+      expr: |
+        (
+          node_ipmi_temp_celsius{sensor=~"Inlet Temp|[0-9]+-Inlet Ambient"}
+            - on() group_left()
+          min(node_ipmi_temp_celsius{sensor=~"Inlet Temp|[0-9]+-Inlet Ambient"})
+        ) > 12
+      for: 30m
+      labels:
+        domain: hardware
+        notification_tier: dev-noise
+        severity: warning
+    - alert: DarwinNodeIpmiCollectorDown
+      annotations:
+        description: O coletor IPMI de {{ $labels.node }} esta reportando falha. Enquanto
+          isso durar, os alertas de entrada de ar desse no nao tem dado para avaliar
+          -- ausencia de alerta nao significa ausencia de problema.
+        summary: Coletor IPMI falhando em {{ $labels.node }}
+      expr: node_ipmi_collector_success == 0
+      for: 15m
+      labels:
+        domain: observability
+        severity: warning
+    - alert: DarwinNodeGpuTempCritical
+      annotations:
+        description: A GPU {{ $labels.modelName }} em {{ $labels.Hostname }} esta
+          a {{ $value }}C, proxima do limite de throttling. Verificar refrigeracao
+          e carga.
+        summary: Temperatura critica de GPU em {{ $labels.Hostname }}
+      expr: DCGM_FI_DEV_GPU_TEMP > 88
+      for: 5m
+      labels:
+        domain: hardware
+        severity: critical
+    - alert: DarwinNodeCpuPackageTempHigh
+      annotations:
+        description: O pacote de CPU mais quente em {{ $labels.instance }} esta a
+          {{ $value }}C.
+        summary: Temperatura alta de CPU em {{ $labels.instance }}
+      expr: max by (instance) (node_hwmon_temp_celsius{chip=~"platform_coretemp.*"})
+        > 92
+      for: 10m
+      labels:
+        domain: hardware
+        severity: warning

@@ -35,14 +35,17 @@ require_cmd() {
 }
 
 have_local_control_plane() {
-  command -v kubectl >/dev/null 2>&1 &&
-    command -v sudo >/dev/null 2>&1 &&
-    sudo -n env KUBECONFIG=/etc/kubernetes/admin.conf kubectl get nodes >/dev/null 2>&1
+  command -v kubectl >/dev/null 2>&1 && (
+    kubectl config current-context >/dev/null 2>&1 ||
+    (command -v sudo >/dev/null 2>&1 && sudo -n kubectl --kubeconfig=/etc/kubernetes/admin.conf get nodes >/dev/null 2>&1)
+  )
 }
 
 surface_kctl() {
-  if have_local_control_plane; then
-    sudo -n env KUBECONFIG=/etc/kubernetes/admin.conf kubectl "$@"
+  if command -v kubectl >/dev/null 2>&1 && kubectl config current-context >/dev/null 2>&1; then
+    kubectl "$@"
+  elif have_local_control_plane; then
+    sudo -n kubectl --kubeconfig=/etc/kubernetes/admin.conf "$@"
   else
     lab_kctl "$@"
   fi

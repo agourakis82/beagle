@@ -12,7 +12,7 @@ spec:
   - name: darwin.sounio-dev-loop
     rules:
     - alert: DarwinSounioHabitatContainerRestarts
-      expr: sum(increase(kube_pod_container_status_restarts_total{namespace="beagle",pod="sounio-workspace-habitat-0",container!="POD"}[30m])) > 0
+      expr: sum(increase(kube_pod_container_status_restarts_total{namespace="beagle",pod="sounio-workspace-control-0",container!="POD"}[30m])) > 0
       for: 5m
       labels:
         domain: workspace
@@ -26,7 +26,7 @@ spec:
         runbook: /home/devsounio/beagle/k8s/hpc-sota/observability/README.md
         verify: /home/devsounio/beagle/k8s/hpc-sota/observability/verify-darwin-hpc-observability.sh
     - alert: DarwinSounioHabitatHighCPU
-      expr: sum(rate(container_cpu_usage_seconds_total{namespace="beagle",pod="sounio-workspace-habitat-0",container!="POD",image!=""}[15m])) > 1.5
+      expr: sum(rate(container_cpu_usage_seconds_total{namespace="beagle",pod="sounio-workspace-control-0",container!="POD",image!=""}[15m])) > 6.0
       for: 15m
       labels:
         domain: workspace
@@ -35,12 +35,12 @@ spec:
         severity: warning
       annotations:
         summary: Sounio habitat CPU usage is high
-        description: The promoted Sounio habitat has sustained CPU usage above 1.5 cores for 15 minutes.
+        description: The promoted Sounio habitat has sustained CPU usage above 6 cores for 15 minutes.
         dashboard: Darwin Sounio Dev Loop
         runbook: /home/devsounio/beagle/k8s/hpc-sota/observability/README.md
         verify: /home/devsounio/beagle/k8s/hpc-sota/observability/verify-darwin-hpc-observability.sh
     - alert: DarwinSounioHabitatHighMemory
-      expr: sum(container_memory_working_set_bytes{namespace="beagle",pod="sounio-workspace-habitat-0",container!="POD",image!=""}) > 6442450944
+      expr: sum(container_memory_working_set_bytes{namespace="beagle",pod="sounio-workspace-control-0",container!="POD",image!=""}) > 25769803776
       for: 15m
       labels:
         domain: workspace
@@ -49,12 +49,12 @@ spec:
         severity: warning
       annotations:
         summary: Sounio habitat memory usage is high
-        description: The promoted Sounio habitat has sustained memory working set above 6 GiB for 15 minutes.
+        description: The promoted Sounio habitat has sustained memory working set above 24 GiB for 15 minutes.
         dashboard: Darwin Sounio Dev Loop
         runbook: /home/devsounio/beagle/k8s/hpc-sota/observability/README.md
         verify: /home/devsounio/beagle/k8s/hpc-sota/observability/verify-darwin-hpc-observability.sh
     - alert: DarwinSounioHabitatLastTerminationOOMKilled
-      expr: max(kube_pod_container_status_last_terminated_reason{namespace="beagle",pod="sounio-workspace-habitat-0",container!="POD",reason="OOMKilled"}) > 0
+      expr: max(kube_pod_container_status_last_terminated_reason{namespace="beagle",pod="sounio-workspace-control-0",container!="POD",reason="OOMKilled"}) > 0
       for: 10m
       labels:
         domain: workspace
@@ -70,7 +70,7 @@ spec:
   - name: darwin.sounio-compiler-pipeline
     rules:
     - alert: DarwinSounioCompilerHabitatUnavailable
-      expr: max(kube_statefulset_status_replicas_ready{namespace="beagle",statefulset="sounio-workspace-habitat"}) < 1
+      expr: max(kube_statefulset_status_replicas_ready{namespace="beagle",statefulset="sounio-workspace-control"}) < 1
       for: 3m
       labels:
         severity: critical
@@ -112,7 +112,7 @@ spec:
         runbook: /home/devsounio/beagle/k8s/hpc-sota/observability/README.md
         verify: /home/devsounio/beagle/k8s/hpc-sota/observability/verify-darwin-hpc-observability.sh
     - alert: DarwinSounioCompilerRestartDriftHigh
-      expr: sum(increase(kube_pod_container_status_restarts_total{namespace="beagle",pod="sounio-workspace-habitat-0",container!="POD"}[30m])) > 1
+      expr: sum(increase(kube_pod_container_status_restarts_total{namespace="beagle",pod="sounio-workspace-control-0",container!="POD"}[30m])) > 1
       for: 10m
       labels:
         severity: warning
@@ -126,7 +126,7 @@ spec:
         runbook: /home/devsounio/beagle/k8s/hpc-sota/observability/README.md
         verify: /home/devsounio/beagle/k8s/hpc-sota/observability/verify-darwin-hpc-observability.sh
     - alert: DarwinSounioCompilerCPUThrottlingHigh
-      expr: (sum by (pod) (rate(container_cpu_cfs_throttled_periods_total{namespace="beagle",pod="sounio-workspace-habitat-0",container!="POD",image!=""}[5m])) / clamp_min(sum by (pod) (rate(container_cpu_cfs_periods_total{namespace="beagle",pod="sounio-workspace-habitat-0",container!="POD",image!=""}[5m])),
+      expr: (sum by (pod) (rate(container_cpu_cfs_throttled_periods_total{namespace="beagle",pod="sounio-workspace-control-0",container!="POD",image!=""}[5m])) / clamp_min(sum by (pod) (rate(container_cpu_cfs_periods_total{namespace="beagle",pod="sounio-workspace-control-0",container!="POD",image!=""}[5m])),
         1)) > 0.20
       for: 15m
       labels:
@@ -156,7 +156,7 @@ spec:
         runbook: /home/devsounio/beagle/k8s/hpc-sota/observability/README.md
         verify: /home/devsounio/beagle/k8s/hpc-sota/observability/verify-darwin-hpc-observability.sh
     - alert: DarwinSounioCompilerLastTerminationOOMKilled
-      expr: max(kube_pod_container_status_last_terminated_reason{namespace="beagle",pod="sounio-workspace-habitat-0",container!="POD",reason="OOMKilled"}) > 0
+      expr: max(kube_pod_container_status_last_terminated_reason{namespace="beagle",pod="sounio-workspace-control-0",container!="POD",reason="OOMKilled"}) > 0
       for: 10m
       labels:
         severity: warning
@@ -200,7 +200,7 @@ spec:
         runbook: /home/devsounio/beagle/k8s/hpc-sota/observability/README.md
         verify: /home/devsounio/beagle/k8s/hpc-sota/observability/verify-darwin-hpc-observability.sh
     - alert: DarwinSlurmCPUWorkerUnavailable
-      expr: sum(max by (pod) (kube_pod_status_ready{namespace="slurm-pilot",condition="true",pod=~"slurm-pilot-worker-cpuops-.*"})) < 1
+      expr: sum(max by (pod) (kube_pod_status_ready{namespace="slurm-pilot",condition="true",pod=~"slurm-pilot-worker-(dl380p|dl380|cpuops)-.*"})) < 1
       for: 10m
       labels:
         domain: slurm
@@ -214,7 +214,7 @@ spec:
         runbook: /home/devsounio/beagle/k8s/hpc-sota/observability/README.md
         verify: /home/devsounio/beagle/k8s/hpc-sota/observability/verify-darwin-hpc-observability.sh
     - alert: DarwinSlurmGPUWorkerPoolUnavailable
-      expr: sum(max by (pod) (kube_pod_status_ready{namespace="slurm-pilot",condition="true",pod=~"slurm-pilot-worker-gpuorangefs-.*"})) < 1
+      expr: sum(max by (pod) (kube_pod_status_ready{namespace="slurm-pilot",condition="true",pod=~"slurm-pilot-worker-(gpuorangefs|gpu5860|spark)-.*"})) < 1
       for: 10m
       labels:
         domain: slurm

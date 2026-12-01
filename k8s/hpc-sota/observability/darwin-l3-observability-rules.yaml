@@ -1,0 +1,106 @@
+# Captured from live darwin-platform cluster in Phase 16 (2026-12-01) for GitOps parity.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  annotations:
+    sounio.dev/created-by: l3-observability-20261024
+  labels:
+    app.kubernetes.io/part-of: darwin-observability
+    release: darwin-observability
+  name: darwin-l3-observability-rules
+  namespace: darwin-platform
+spec:
+  groups:
+  - name: darwin-l3-controlplane
+    rules:
+    - alert: ControlPlaneComponentDown
+      annotations:
+        summary: '{{ $labels.job }} on {{ $labels.node }} unreachable for metrics'
+      expr: up{job=~"kube-etcd|kube-scheduler|kube-controller-manager"} == 0
+      for: 5m
+      labels:
+        severity: critical
+    - alert: EtcdNoLeader
+      annotations:
+        summary: etcd member {{ $labels.node }} has no leader
+      expr: etcd_server_has_leader{job="kube-etcd"} == 0
+      for: 1m
+      labels:
+        severity: critical
+    - alert: EtcdFrequentLeaderChanges
+      annotations:
+        summary: etcd {{ $labels.node }} saw {{ $value }} leader changes in 1h
+      expr: increase(etcd_server_leader_changes_seen_total{job="kube-etcd"}[1h]) >
+        3
+      for: 5m
+      labels:
+        severity: warning
+    - alert: EtcdHighFsyncLatency
+      annotations:
+        summary: etcd {{ $labels.node }} WAL fsync p99 {{ $value }}s
+      expr: histogram_quantile(0.99, sum by (node, le) (rate(etcd_disk_wal_fsync_duration_seconds_bucket{job="kube-etcd"}[5m])))
+        > 0.5
+      for: 10m
+      labels:
+        severity: warning
+  - name: darwin-l3-blackbox
+    rules:
+    - alert: ProbeFailure
+      annotations:
+        summary: Probe {{ $labels.instance }} ({{ $labels.probe_group }}) failing
+          for 5m
+      expr: probe_success{job="blackbox"} == 0
+      for: 5m
+      labels:
+        severity: warning
+    - alert: BlackboxExporterDown
+      annotations:
+        summary: blackbox exporter not scraped
+      expr: absent(up{job="darwin-blackbox-exporter"} == 1)
+      for: 10m
+      labels:
+        severity: warning
+  - name: darwin-l3-backup-certs
+    rules:
+    - alert: VeleroBackupStale
+      annotations:
+        summary: Velero schedule {{ $labels.schedule }} last success {{ $value | humanizeDuration
+          }} ago (expected daily)
+      expr: (time() - max by (schedule) (velero_backup_last_successful_timestamp{schedule!=""}))
+        > 93600
+      for: 15m
+      labels:
+        severity: warning
+    - alert: VeleroNoSuccessfulBackup
+      annotations:
+        summary: Velero darwin-metadata-daily has no successful backup recorded for
+          26h+
+      expr: absent(velero_backup_last_successful_timestamp{schedule="darwin-metadata-daily"})
+      for: 26h
+      labels:
+        severity: warning
+    - alert: VeleroBackupPartiallyFailed
+      annotations:
+        summary: Velero schedule {{ $labels.schedule }} had failed/partial backups
+          in last 26h
+      expr: increase(velero_backup_partial_failure_total{schedule!=""}[26h]) > 0 or
+        increase(velero_backup_failure_total{schedule!=""}[26h]) > 0
+      for: 15m
+      labels:
+        severity: warning
+    - alert: CertManagerCertExpiry
+      annotations:
+        summary: Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in
+          {{ $value | humanizeDuration }}
+      expr: (certmanager_certificate_expiration_timestamp_seconds - time()) < 14 *
+        86400
+      for: 1h
+      labels:
+        severity: warning
+    - alert: CertManagerCertNotReady
+      annotations:
+        summary: Certificate {{ $labels.namespace }}/{{ $labels.name }} not Ready
+      expr: certmanager_certificate_ready_status{condition="False"} == 1
+      for: 30m
+      labels:
+        severity: warning

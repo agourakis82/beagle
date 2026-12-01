@@ -1,0 +1,61 @@
+# Captured from live darwin-platform cluster in Phase 16 (2026-12-01) for GitOps parity.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  labels:
+    app.kubernetes.io/part-of: darwin-observability
+    release: darwin-observability
+  name: darwin-incidente-20260828-rules
+  namespace: darwin-platform
+spec:
+  groups:
+  - name: darwin.saturacao-de-recurso
+    rules:
+    - alert: ContainerNoTetoDeMemoria
+      annotations:
+        description: 'Recuperacao forcada de pagina continua. Sintoma tipico: iowait
+          alto, processos em D, kubectl exec pendura. Sem OOM kill.'
+        summary: '{{ $labels.namespace }}/{{ $labels.pod }} batendo no limite de memoria'
+      expr: rate(container_memory_failcnt[5m]) > 10
+      for: 10m
+      labels:
+        notification_tier: real-incident
+        severity: critical
+    - alert: ContainerEstranguladoCPU
+      annotations:
+        summary: '{{ $labels.namespace }}/{{ $labels.pod }} com >25% dos periodos
+          de CPU estrangulados'
+      expr: rate(container_cpu_cfs_throttled_periods_total{container!="",container!="POD"}[10m])
+        / clamp_min(rate(container_cpu_cfs_periods_total{container!="",container!="POD"}[10m]),1)
+        > 0.5
+      for: 30m
+      labels:
+        severity: warning
+    - alert: VolumeQuaseCheio
+      annotations:
+        summary: PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} com
+          menos de 15% livre
+      expr: (kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes)
+        < 0.15
+      for: 10m
+      labels:
+        notification_tier: real-incident
+        severity: critical
+  - name: darwin.no-e-cluster
+    rules:
+    - alert: NoComDiskPressure
+      annotations:
+        summary: No {{ $labels.node }} em DiskPressure — despejos em cascata atingem
+          pods nao relacionados
+      expr: kube_node_status_condition{condition="DiskPressure",status="true"} ==
+        1
+      for: 5m
+      labels:
+        notification_tier: real-incident
+        severity: critical
+    - alert: MonitoramentoVivo
+      annotations:
+        summary: Sinal de vida. Se PARAR de chegar, o monitoramento caiu.
+      expr: vector(1)
+      labels:
+        severity: none

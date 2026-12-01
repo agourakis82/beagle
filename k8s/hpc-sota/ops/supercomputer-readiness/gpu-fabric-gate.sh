@@ -124,6 +124,7 @@ run_smoke() {
       ;;
   esac
 
+  [[ -x "${FABRIC_DIR}/run-jobset-rdma-smoke.sh" ]] || die "legacy smoke script absent (${FABRIC_DIR}/run-jobset-rdma-smoke.sh)"
   "${FABRIC_DIR}/run-jobset-rdma-smoke.sh" \
     --network "${network}" \
     --jobset-name "${jobset}" \
@@ -272,11 +273,49 @@ phase3_external_preflight() {
   echo "10.210 external preflight: PASS"
 }
 
+phase3_k8s_10_210_check() {
+  if [[ "${FABRIC_LEGACY_ABSENT:-0}" -eq 0 && -x "${FABRIC_DIR}/preflight-gpu-fabric-10-210.sh" ]]; then
+    "${FABRIC_DIR}/preflight-gpu-fabric-10-210.sh"
+    return $?
+  fi
+
+  local failures=0
+  if ! kctl -n kube-system get pods -l k8s-app=cilium --no-headers 2>/dev/null | grep -q 'Running'; then
+    echo "FAIL: cilium pods are not Running in kube-system" >&2
+    failures=$((failures + 1))
+  fi
+  if ! kctl -n kube-system get pods --no-headers 2>/dev/null | awk '$1 ~ /^kube-multus-ds-/ && $3 == "Running" {c++} END {exit !(c >= 1)}'; then
+    echo "FAIL: kube-multus-ds pods are not Running in kube-system" >&2
+    failures=$((failures + 1))
+  fi
+  if ! kctl -n kube-system get pods --no-headers 2>/dev/null | awk '$1 ~ /^whereabouts-/ && $3 == "Running" {c++} END {exit !(c >= 1)}'; then
+    echo "FAIL: whereabouts pods are not Running in kube-system" >&2
+    failures=$((failures + 1))
+  fi
+  if ! kctl -n beagle get network-attachment-definitions.k8s.cni.cncf.io gpu-fabric-10-210 >/dev/null 2>&1; then
+    echo "FAIL: NetworkAttachmentDefinition gpu-fabric-10-210 missing in beagle" >&2
+    failures=$((failures + 1))
+  fi
+  local rdma_nodes
+  rdma_nodes="$(kctl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.allocatable.rdma/sounio_gpu_fabric}{"\n"}{end}' 2>/dev/null | awk '$2+0 > 0 {c++} END {print c+0}')"
+  if [[ "${rdma_nodes:-0}" -lt 1 ]]; then
+    echo "FAIL: expected >=1 node with rdma/sounio_gpu_fabric allocatable, found ${rdma_nodes:-0}" >&2
+    failures=$((failures + 1))
+  elif [[ "${rdma_nodes:-0}" -lt 3 ]]; then
+    echo "NOTE: rdma/sounio_gpu_fabric allocatable on ${rdma_nodes} K8s node(s) (r770-proxmox); host RoCE 10.210 mesh covers 4 hosts"
+  fi
+  if (( failures > 0 )); then
+    echo "10.210 Kubernetes-side substrate: FAIL (${failures} failure(s))"
+    return 1
+  fi
+  echo "10.210 Kubernetes-side substrate (Cilium + Multus/Whereabouts + NAD gpu-fabric-10-210 + RDMA allocatable): PASS"
+}
+
 phase3_ib_ready() {
   local failures=0
 
   phase3_multus_guard || failures=$((failures + 1))
-  "${FABRIC_DIR}/preflight-gpu-fabric-10-210.sh" || failures=$((failures + 1))
+  phase3_k8s_10_210_check || failures=$((failures + 1))
   phase3_external_preflight || failures=$((failures + 1))
   require_gpu_fabric_idle || failures=$((failures + 1))
 
@@ -307,9 +346,15 @@ case "${command}" in
     status
     ;;
   pilot-preflight)
+    if [[ "${FABRIC_LEGACY_ABSENT:-0}" -eq 1 ]]; then
+      die "10.200 pilot fabric is retired; use phase3-preflight or phase3-ib-ready on gpu-fabric-10-210"
+    fi
     "${FABRIC_DIR}/preflight-rdma-secondary-fabric.sh"
     ;;
   pilot-smoke)
+    if [[ "${FABRIC_LEGACY_ABSENT:-0}" -eq 1 ]]; then
+      die "10.200 pilot fabric is retired; use phase3-ib-ready or phase3-smoke on gpu-fabric-10-210"
+    fi
     transport="socket"
     if [[ "${1:-}" == "--transport" ]]; then
       transport="${2:-}"
@@ -319,16 +364,19 @@ case "${command}" in
     ;;
   phase3-preflight)
     phase3_multus_guard
-    if [[ "${FABRIC_LEGACY_ABSENT:-0}" -eq 0 && -x "${FABRIC_DIR}/preflight-gpu-fabric-10-210.sh" ]]; then
-      "${FABRIC_DIR}/preflight-gpu-fabric-10-210.sh"
-    else
-      kctl -n kube-system get pods -l k8s-app=cilium --no-headers | grep -q 'Running'
-    fi
+    phase3_k8s_10_210_check
     ;;
   phase3-external-preflight)
     phase3_external_preflight
     ;;
   phase3-apply)
+    if [[ "${FABRIC_LEGACY_ABSENT:-0}" -eq 1 ]]; then
+      if kctl -n beagle get network-attachment-definitions.k8s.cni.cncf.io gpu-fabric-10-210 >/dev/null 2>&1; then
+        echo "gpu-fabric-10-210 NetworkAttachmentDefinition is already active in namespace beagle"
+        exit 0
+      fi
+      die "legacy apply script absent (${FABRIC_DIR}/cutover-gpu-fabric-10-210.sh) and gpu-fabric-10-210 NAD is missing"
+    fi
     "${FABRIC_DIR}/cutover-gpu-fabric-10-210.sh" --apply
     ;;
   phase3-smoke)

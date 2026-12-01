@@ -1,0 +1,202 @@
+# Captured from live darwin-platform cluster in Phase 16 (2026-12-01) for GitOps parity.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  annotations:
+    sounio.dev/created-by: l2-observability-20261024
+  labels:
+    app.kubernetes.io/part-of: darwin-observability
+    release: darwin-observability
+  name: darwin-k8s-core-rules
+  namespace: darwin-platform
+spec:
+  groups:
+  - name: darwin-k8s-core
+    rules:
+    - alert: KubePodCrashLooping
+      annotations:
+        description: Container {{ $labels.container }} in {{ $labels.namespace }}/{{
+          $labels.pod }} has been in CrashLoopBackOff for 15m.
+        runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepodcrashlooping
+        summary: Pod {{ $labels.namespace }}/{{ $labels.pod }} is crash looping
+      expr: max by(namespace,pod,container)(max_over_time(kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"}[5m]))
+        >= 1
+      for: 15m
+      labels:
+        severity: warning
+    - alert: KubeContainerOOMKilled
+      annotations:
+        description: Container restarted in the last 15m and its last termination
+          reason is OOMKilled. Review memory limits.
+        summary: Container {{ $labels.namespace }}/{{ $labels.pod }}/{{ $labels.container
+          }} was OOMKilled
+      expr: (sum by(namespace,pod,container)(increase(kube_pod_container_status_restarts_total[15m]))
+        > 0) and on(namespace,pod,container) (max by(namespace,pod,container)(kube_pod_container_status_last_terminated_reason{reason="OOMKilled"})
+        == 1)
+      for: 0m
+      labels:
+        severity: warning
+        ticket: "true"
+    - alert: KubeDeploymentReplicasMismatch
+      annotations:
+        description: Deployment has spec replicas > 0 but fewer available replicas
+          than desired for 20m (deployments scaled to 0 are excluded).
+        runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubedeploymentreplicasmismatch
+        summary: Deployment {{ $labels.namespace }}/{{ $labels.deployment }} replicas
+          mismatch
+      expr: max by(namespace,deployment)(kube_deployment_spec_replicas > 0) > max
+        by(namespace,deployment)(kube_deployment_status_replicas_available)
+      for: 20m
+      labels:
+        severity: warning
+    - alert: KubeDaemonSetRolloutStuck
+      annotations:
+        description: Only {{ $value | humanizePercentage }} of desired pods are ready
+          for 15m.
+        runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubedaemonsetrolloutstuck
+        summary: DaemonSet {{ $labels.namespace }}/{{ $labels.daemonset }} rollout
+          stuck
+      expr: max by(namespace,daemonset)(kube_daemonset_status_number_ready) / max
+        by(namespace,daemonset)(kube_daemonset_status_desired_number_scheduled) <
+        1
+      for: 15m
+      labels:
+        severity: warning
+    - alert: KubeDaemonSetMisScheduled
+      annotations:
+        description: '{{ $value }} pods are running where they are not supposed to
+          run.'
+        runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubedaemonsetmisscheduled
+        summary: DaemonSet {{ $labels.namespace }}/{{ $labels.daemonset }} has misscheduled
+          pods
+      expr: max by(namespace,daemonset)(kube_daemonset_status_number_misscheduled)
+        > 0
+      for: 15m
+      labels:
+        severity: warning
+    - alert: KubePodNotReady
+      annotations:
+        description: Pod has been Pending/Unknown for more than 15m.
+        runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepodnotready
+        summary: Pod {{ $labels.namespace }}/{{ $labels.pod }} not ready
+      expr: max by(namespace,pod)(kube_pod_status_phase{phase=~"Pending|Unknown"})
+        > 0
+      for: 15m
+      labels:
+        severity: warning
+    - alert: KubeNodePressure
+      annotations:
+        description: Kubelet reports {{ $labels.condition }} on {{ $labels.node }}
+          for 5m.
+        runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubenodepressure
+        summary: Node {{ $labels.node }} has {{ $labels.condition }}
+      expr: max by(node,condition)(kube_node_status_condition{condition=~"MemoryPressure|DiskPressure|PIDPressure",status="true"})
+        == 1
+      for: 5m
+      labels:
+        severity: warning
+    - alert: KubePersistentVolumeFillingUp
+      annotations:
+        description: Only {{ $value | humanizePercentage }} free.
+        runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepersistentvolumefillingup
+        summary: PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} below
+          15% free
+      expr: min by(namespace,persistentvolumeclaim)(kubelet_volume_stats_available_bytes
+        / kubelet_volume_stats_capacity_bytes) < 0.15
+      for: 5m
+      labels:
+        severity: warning
+    - alert: KubePersistentVolumeFillingUp
+      annotations:
+        description: Below 3% free, or below 15% free and predicted to fill within
+          4h.
+        runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepersistentvolumefillingup
+        summary: PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} critically
+          full or filling within 4h
+      expr: min by(namespace,persistentvolumeclaim)(kubelet_volume_stats_available_bytes
+        / kubelet_volume_stats_capacity_bytes) < 0.03 or (min by(namespace,persistentvolumeclaim)(kubelet_volume_stats_available_bytes
+        / kubelet_volume_stats_capacity_bytes) < 0.15 and min by(namespace,persistentvolumeclaim)(predict_linear(kubelet_volume_stats_available_bytes[6h],
+        4*3600)) < 0)
+      for: 5m
+      labels:
+        severity: critical
+    - alert: KubePersistentVolumeInodesFillingUp
+      annotations:
+        description: Only {{ $value | humanizePercentage }} inodes free.
+        runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepersistentvolumeinodesfillingup
+        summary: PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} below
+          15% free inodes
+      expr: min by(namespace,persistentvolumeclaim)(kubelet_volume_stats_inodes_free
+        / kubelet_volume_stats_inodes) < 0.15
+      for: 5m
+      labels:
+        severity: warning
+    - alert: KubePersistentVolumeInodesFillingUp
+      annotations:
+        description: Only {{ $value | humanizePercentage }} inodes free.
+        runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepersistentvolumeinodesfillingup
+        summary: PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} below
+          3% free inodes
+      expr: min by(namespace,persistentvolumeclaim)(kubelet_volume_stats_inodes_free
+        / kubelet_volume_stats_inodes) < 0.03
+      for: 5m
+      labels:
+        severity: critical
+    - alert: KubeCoreDNSErrors
+      annotations:
+        description: '{{ $value | humanizePercentage }} of DNS responses are SERVFAIL.'
+        runbook_url: https://runbooks.prometheus-operator.dev/runbooks/coredns/corednserrorshigh
+        summary: CoreDNS SERVFAIL ratio above 3%
+      expr: sum(rate(coredns_dns_responses_total{rcode="SERVFAIL"}[5m])) / sum(rate(coredns_dns_responses_total[5m]))
+        > 0.03
+      for: 10m
+      labels:
+        severity: warning
+    - alert: KubeCoreDNSLatencyHigh
+      annotations:
+        description: CoreDNS p99 request latency is {{ $value }}s.
+        runbook_url: https://runbooks.prometheus-operator.dev/runbooks/coredns/corednslatencyhigh
+        summary: CoreDNS p99 latency above 500ms
+      expr: histogram_quantile(0.99, sum by(le)(rate(coredns_dns_request_duration_seconds_bucket[5m])))
+        > 0.5
+      for: 10m
+      labels:
+        severity: warning
+    - alert: KubeAPIErrorBudgetBurn
+      annotations:
+        description: 5xx ratio exceeds 14.4x the 99.9% SLO budget in both 1h and 5m
+          windows.
+        runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubeapierrorbudgetburn
+        summary: API server burning error budget fast (1h/5m @14.4x)
+      expr: (sum(rate(apiserver_request_total{code=~"5.."}[1h])) / sum(rate(apiserver_request_total[1h])))
+        > (14.4 * 0.001) and (sum(rate(apiserver_request_total{code=~"5.."}[5m]))
+        / sum(rate(apiserver_request_total[5m]))) > (14.4 * 0.001)
+      for: 2m
+      labels:
+        long: 1h
+        severity: critical
+        short: 5m
+    - alert: KubeAPIErrorBudgetBurn
+      annotations:
+        description: 5xx ratio exceeds 6x the 99.9% SLO budget in both 6h and 30m
+          windows.
+        runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubeapierrorbudgetburn
+        summary: API server burning error budget (6h/30m @6x)
+      expr: (sum(rate(apiserver_request_total{code=~"5.."}[6h])) / sum(rate(apiserver_request_total[6h])))
+        > (6 * 0.001) and (sum(rate(apiserver_request_total{code=~"5.."}[30m])) /
+        sum(rate(apiserver_request_total[30m]))) > (6 * 0.001)
+      for: 15m
+      labels:
+        long: 6h
+        severity: warning
+        short: 30m
+    - alert: KubeAPILatencyHigh
+      annotations:
+        description: p99 latency is {{ $value }}s.
+        runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubeapilatencyhigh
+        summary: API server p99 latency for {{ $labels.verb }} above 1s
+      expr: histogram_quantile(0.99, sum by(le,verb)(rate(apiserver_request_duration_seconds_bucket{verb!~"WATCH|CONNECT"}[5m])))
+        > 1
+      for: 10m
+      labels:
+        severity: warning

@@ -192,10 +192,10 @@ As of `2026-04-05`, that pilot is no longer just planned:
 - `cert-manager` is installed
 - `slurm-operator` is installed
 - the Slurm pilot namespace is live
-- the `gpu-orangefs` partition is up with both GPU nodes registered
-- an `sbatch` smoke job has successfully written into OrangeFS
+- the `gpu-orangefs`, `cpu-hpc` (`dl380`, `dl380p`, `r740`), `spark-pair` (`spark-8e54`, `spark-3c59`), and `fpga` (`dl380` U250) partitions are active across `7/7` Slurm workers backed by `4.50 TiB` kernel `ceph` `/orangefs/training` (`2026-12` SOTA state)
+- an `sbatch` smoke job has successfully written into `/orangefs/training`
 - `slurmdbd` is live with host-local MariaDB on `t560`
-- the `cpu-ops` partition is live on `t560`
+- the `cpu-ops` partition on `t560` is intentionally hardware-drained (`DIMM B1` + `/dev/sde`); PBPK, omics, and `long` CPU batch jobs submit to `cpu-hpc`
 - a PBPK-style CPU batch job has completed through Slurm and written into
   OrangeFS
 - an omics-style CPU batch job has completed through Slurm and written into

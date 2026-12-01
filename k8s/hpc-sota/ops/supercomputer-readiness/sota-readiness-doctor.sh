@@ -35,14 +35,17 @@ fail() {
 }
 
 have_local_control_plane() {
-  command -v kubectl >/dev/null 2>&1 &&
-    command -v sudo >/dev/null 2>&1 &&
-    sudo -n env KUBECONFIG=/etc/kubernetes/admin.conf kubectl get nodes >/dev/null 2>&1
+  command -v kubectl >/dev/null 2>&1 && (
+    kubectl config current-context >/dev/null 2>&1 ||
+    (command -v sudo >/dev/null 2>&1 && sudo -n kubectl --kubeconfig=/etc/kubernetes/admin.conf get nodes >/dev/null 2>&1)
+  )
 }
 
 kctl() {
-  if have_local_control_plane; then
-    sudo -n env KUBECONFIG=/etc/kubernetes/admin.conf kubectl "$@"
+  if command -v kubectl >/dev/null 2>&1 && kubectl config current-context >/dev/null 2>&1; then
+    kubectl "$@"
+  elif have_local_control_plane; then
+    sudo -n kubectl --kubeconfig=/etc/kubernetes/admin.conf "$@"
   else
     lab_kctl "$@"
   fi
@@ -190,21 +193,23 @@ else
 fi
 
 orangefs_mount="/var/lib/orangefs-lab/client-runtime/mnt"
-cephfs_mount="/var/lib/cephfs-slurm/training"
-if findmnt -T "${orangefs_mount}" -n -o FSTYPE 2>/dev/null | grep -qx 'pvfs2'; then
-  pass "OrangeFS client mount exists on ${orangefs_mount}"
-  orangefs_size_gb="$(df -BG --output=size "${orangefs_mount}" 2>/dev/null | tail -n1 | tr -dc '0-9')"
-  if [[ -n "${orangefs_size_gb}" && "${orangefs_size_gb}" -ge 2000 ]]; then
-    pass "OrangeFS visible capacity is multi-terabyte (${orangefs_size_gb}G)"
-  else
-    warn "OrangeFS visible capacity is below multi-terabyte SOTA target (${orangefs_size_gb:-unknown}G)"
-  fi
+if "${SCRIPT_DIR}/orangefs-capacity-doctor.sh" >/dev/null 2>&1; then
+  shared_size_gb="$(slurm_exec df -BG --output=size /orangefs/training 2>/dev/null | tail -n1 | tr -dc '0-9')"
+  pass "Shared training storage (CephFS /orangefs/training across 7/7 Slurm workers) is multi-terabyte (${shared_size_gb:-unknown}G)"
 elif slurm_exec df -BG --output=size /orangefs/training >/dev/null 2>&1; then
   shared_size_gb="$(slurm_exec df -BG --output=size /orangefs/training 2>/dev/null | tail -n1 | tr -dc '0-9')"
   if [[ -n "${shared_size_gb}" && "${shared_size_gb}" -ge 2000 ]]; then
     pass "Shared training storage (CephFS /orangefs/training) is multi-terabyte (${shared_size_gb}G)"
   else
     warn "Shared training storage capacity is below multi-terabyte target (${shared_size_gb:-unknown}G)"
+  fi
+elif findmnt -T "${orangefs_mount}" -n -o FSTYPE 2>/dev/null | grep -qx 'pvfs2'; then
+  pass "OrangeFS client mount exists on ${orangefs_mount}"
+  orangefs_size_gb="$(df -BG --output=size "${orangefs_mount}" 2>/dev/null | tail -n1 | tr -dc '0-9')"
+  if [[ -n "${orangefs_size_gb}" && "${orangefs_size_gb}" -ge 2000 ]]; then
+    pass "OrangeFS visible capacity is multi-terabyte (${orangefs_size_gb}G)"
+  else
+    warn "OrangeFS visible capacity is below multi-terabyte SOTA target (${orangefs_size_gb:-unknown}G)"
   fi
 else
   warn "Shared training storage mount was not found"

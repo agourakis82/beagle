@@ -28,7 +28,7 @@ set -euo pipefail
 BASE_HOME=/workspace/.home/openvscode-server
 REPO=/workspace/sounio
 LANE_SHELL="$BASE_HOME/bin/sounio-lane-shell"
-LANES="repo claude-1 claude-2 claude-3 codex-1 codex-2 codex-3 kimi-cli1 kimi-cli2 grok-cli1 grok-cli2"
+LANES="repo claude-1 claude-2 claude-3 codex-1 codex-2 codex-3 kimi-cli1 kimi-cli2"
 
 # o .zshenv já exporta isto, mas o script pode vir de um bash não-interativo que
 # não o leu. Sem isto, o tmux procura o socket no lugar errado.
@@ -56,7 +56,7 @@ cmd_for() {
     claude-*)  echo claude ;;
     codex-*)   echo codex ;;
     kimi-cli*) echo kimi ;;
-    grok-cli*) echo grok ;;
+    grok-cli*) echo "ERROR: grok is quarantined (2026-08-02 security policy)" >&2; return 1 ;;
     *)         echo "" ;;   # repo não tem agente
   esac
 }

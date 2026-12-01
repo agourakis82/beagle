@@ -16,13 +16,17 @@ require_cmd bash
 require_cmd hostname
 
 have_local_control_plane() {
-  command -v kubectl >/dev/null 2>&1 &&
-    sudo -n env KUBECONFIG=/etc/kubernetes/admin.conf kubectl get nodes >/dev/null 2>&1
+  command -v kubectl >/dev/null 2>&1 && (
+    kubectl config current-context >/dev/null 2>&1 ||
+    (command -v sudo >/dev/null 2>&1 && sudo -n kubectl --kubeconfig=/etc/kubernetes/admin.conf get nodes >/dev/null 2>&1)
+  )
 }
 
 bootstrap_kctl() {
-  if have_local_control_plane; then
-    sudo -n env KUBECONFIG=/etc/kubernetes/admin.conf kubectl "$@"
+  if command -v kubectl >/dev/null 2>&1 && kubectl config current-context >/dev/null 2>&1; then
+    kubectl "$@"
+  elif have_local_control_plane; then
+    sudo -n kubectl --kubeconfig=/etc/kubernetes/admin.conf "$@"
   else
     lab_kctl "$@"
   fi
@@ -30,7 +34,7 @@ bootstrap_kctl() {
 
 bootstrap_login_pod() {
   if have_local_control_plane; then
-    sudo -n env KUBECONFIG=/etc/kubernetes/admin.conf kubectl -n slurm-pilot get pod -o name |
+    bootstrap_kctl -n slurm-pilot get pod -o name |
       grep 'pod/slurm-pilot-login' | head -n1 | cut -d/ -f2
   else
     lab_login_pod
@@ -41,7 +45,7 @@ bootstrap_slurm_exec() {
   if have_local_control_plane; then
     local pod
     pod="$(bootstrap_login_pod)"
-    sudo -n env KUBECONFIG=/etc/kubernetes/admin.conf kubectl -n slurm-pilot exec "$pod" -- "$@"
+    bootstrap_kctl -n slurm-pilot exec "$pod" -- "$@"
   else
     lab_slurm_exec "$@"
   fi
@@ -113,8 +117,13 @@ cat <<'EOF'
 - Machine source of truth: /home/devsounio
 - Lab root: /home/devsounio/beagle/k8s/hpc-sota
 - Proven lanes:
-  - K8s + JobSet + Kueue + OrangeFS
-  - Slurm/Slinky + OrangeFS + K8s
+  - K8s + JobSet + Kueue (10 ResourceFlavors + sounio.dev/u250) + CephFS
+  - Slurm/Slinky (7/7 workers, 4.50 TiB CephFS /orangefs/training) + K8s
+- Active Slurm partitions:
+  - cpu-hpc (dl380, dl380p, r740; cpu-ops on t560 is hardware-drained)
+  - gpu-orangefs
+  - spark-pair (spark-8e54, spark-3c59 ARM64 RoCE + PMIx)
+  - fpga (dl380 Alveo U250 + AMD Radeon)
 - Green tracks:
   - pbpk
   - omics
@@ -139,7 +148,7 @@ cat <<'EOF'
 - Sounio source of truth:
   - /home/devsounio/sounio
 - Sounio dev branch:
-  - integration/sounio-dev-ready-base
+  - origin/main (via dedicated worktree /data/devsounio/work/<name>; integration/sounio-dev-ready-base preserved as historical recovery base)
 - Stable Sounio workspace service:
   - sounio-workspace
 - Grafana:

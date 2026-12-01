@@ -91,9 +91,12 @@ Installed and validated on `2026-04-05`.
       - submit age
       - payload transfer mode (`embedded` vs `sbcast`)
       - persist mode (`orangefs` vs `worker_local`)
-- partitions:
+- partitions (current `2026-12` SOTA posture: `cpu-hpc`, `gpu-orangefs`, `spark-pair`, `fpga` across `7/7` active compute workers backed by `4.50 TiB` kernel `ceph` `/orangefs/training`; `cpu-ops` on `t560-proxmox` is hardware-drained for `DIMM B1` + `/dev/sde`):
+  - `cpu-hpc` (`dl380`, `dl380p`, `r740`)
   - `gpu-orangefs`
-  - `cpu-ops`
+  - `spark-pair` (`spark-8e54`, `spark-3c59` ARM64 RoCE)
+  - `fpga` (`dl380` Alveo U250)
+  - `cpu-ops` (hardware-drained on `t560-proxmox`; submit heavy/long CPU work to `cpu-hpc`)
 - accounts:
   - `lab`
   - `pbpk`
@@ -321,7 +324,7 @@ If the pilot is healthy, we should end up with:
 - Slurm compute pods on `r740` and `r770`
 - a CPU-only Slurm worker on `t560`
 - `scontrol ping` healthy
-- `sinfo` showing the `gpu-orangefs` and `cpu-ops` partitions
+- `sinfo` showing the active `cpu-hpc`, `gpu-orangefs`, `spark-pair`, and `fpga` partitions (`cpu-ops` on `t560` hardware-drained)
 - `sacctmgr` and `sacct` working through `slurmdbd`
 
 ## Taint drift note

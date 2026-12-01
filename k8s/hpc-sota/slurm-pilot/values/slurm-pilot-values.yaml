@@ -54,9 +54,9 @@ configFiles:
 
     NodeName=gpuorangefs-multi-spark-8e54 Name=gpu Type=gb10 File=/dev/nvidia0
 
-    NodeName=dl380-dl380-proxmox Name=gpu Type=radeon File=/dev/dri/renderD128
+    NodeName=dl380-dl380-proxmox Name=gpu Type=radeon File=/dev/dri/renderD129
 
-    NodeName=dl380-dl380-proxmox Name=fpga Type=u250 File=/dev/xclmgmt55296
+    NodeName=dl380-dl380-proxmox Name=fpga Type=u250 MultipleFiles=/dev/xclmgmt55296,/dev/dri/renderD128
 
     '
   job_container.conf: '# per-job private /tmp + /var/tmp on node NVMe /scratch; keep /dev/shm on genuine RAM tmpfs for NCCL/OpenMPI SHM

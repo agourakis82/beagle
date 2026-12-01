@@ -1,0 +1,50 @@
+# Captured from live darwin-platform cluster in Phase 16 (2026-12-01) for GitOps parity.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  annotations:
+    sounio.dev/created-by: l2-rebalance-20261024
+  labels:
+    app.kubernetes.io/part-of: darwin-observability
+    release: darwin-observability
+  name: darwin-node-hidden-pressure-rules
+  namespace: darwin-platform
+spec:
+  groups:
+  - name: darwin-node-hidden-pressure
+    rules:
+    - expr: 1 - (node_memory_MemAvailable_bytes{job="darwin-node-exporter"} / node_memory_MemTotal_bytes{job="darwin-node-exporter"})
+      record: node:memory_used:ratio
+    - expr: sum by(node)(kube_pod_container_resource_requests{resource="memory"} *
+        on(namespace,pod) group_left() (kube_pod_status_phase{phase="Running"} ==
+        1)) / on(node) group_left() max by(node)(kube_node_status_allocatable{resource="memory"})
+      record: node:memory_requests:ratio_allocatable
+    - expr: 1 - avg by(node)(rate(node_cpu_seconds_total{job="darwin-node-exporter",mode="idle"}[5m]))
+      record: node:cpu_used:ratio
+    - expr: sum by(node)(kube_pod_container_resource_requests{resource="cpu"} * on(namespace,pod)
+        group_left() (kube_pod_status_phase{phase="Running"} == 1)) / on(node) group_left()
+        max by(node)(kube_node_status_allocatable{resource="cpu"})
+      record: node:cpu_requests:ratio_allocatable
+    - alert: NodeHiddenMemoryPressure
+      annotations:
+        description: Actual memory use on {{ $labels.node }} is {{ $value | humanizePercentage
+          }} but scheduler-visible requests are below 50%; scheduler will keep placing
+          pods there (non-pod/host usage or under-requested pods).
+        summary: '{{ $labels.node }}: real memory use >85% while pod requests <50%
+          of allocatable'
+      expr: max by(node)(node:memory_used:ratio) > 0.85 and on(node) max by(node)(node:memory_requests:ratio_allocatable)
+        < 0.5
+      for: 30m
+      labels:
+        severity: warning
+    - alert: NodeHiddenCPUPressure
+      annotations:
+        description: Actual CPU use on {{ $labels.node }} is {{ $value | humanizePercentage
+          }} with requests below 50% of allocatable for 30m.
+        summary: '{{ $labels.node }}: real CPU use >85% while pod requests <50% of
+          allocatable'
+      expr: max by(node)(node:cpu_used:ratio) > 0.85 and on(node) max by(node)(node:cpu_requests:ratio_allocatable)
+        < 0.5
+      for: 30m
+      labels:
+        severity: warning

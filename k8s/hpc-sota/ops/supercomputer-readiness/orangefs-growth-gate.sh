@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ "${DARWIN_ALLOW_RETIRED_PVFS2:-0}" != "1" ]]; then
+  echo "RETIRED: two-node PVFS2/OrangeFS host maintenance is superseded by the 4.50 TiB kernel CephFS shared data plane (/var/lib/cephfs-slurm/training -> /orangefs/training across all 7/7 Slurm workers)." >&2
+  echo "Use: /home/devsounio/beagle/k8s/hpc-sota/ops/supercomputer-readiness/orangefs-capacity-doctor.sh" >&2
+  echo "(Set DARWIN_ALLOW_RETIRED_PVFS2=1 only for historical inspection.)" >&2
+  exit 2
+fi
+
 PASS="${PASS:?defina PASS no ambiente (nunca no script); prefira chave SSH}"
 MIN_TIB="${MIN_TIB:-1.25}"
 MODE="${1:-status}"

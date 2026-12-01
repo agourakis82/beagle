@@ -1,0 +1,54 @@
+# Captured from live darwin-platform cluster in Phase 16 (2026-12-01) for GitOps parity.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  annotations:
+    sounio.dev/created-by: l2-observability-20261024
+  labels:
+    app.kubernetes.io/part-of: darwin-observability
+    release: darwin-observability
+  name: darwin-observability-meta-rules
+  namespace: darwin-platform
+spec:
+  groups:
+  - name: darwin-observability-meta
+    rules:
+    - alert: CephScrapeEmpty
+      annotations:
+        description: ceph-mgr-prometheus scrape returned {{ $value }} samples; Ceph
+          is effectively unmonitored.
+        summary: Ceph mgr exporter returns almost no samples
+      expr: max by(job)(scrape_samples_scraped{job="ceph-mgr-prometheus"}) < 100
+      for: 10m
+      labels:
+        severity: warning
+    - alert: PrometheusRuleEvaluationFailures
+      annotations:
+        description: Rule group {{ $labels.rule_group }} has evaluation failures.
+        runbook_url: https://runbooks.prometheus-operator.dev/runbooks/prometheus/prometheusruleevaluationfailures
+        summary: Prometheus rule evaluation failures
+      expr: increase(prometheus_rule_evaluation_failures_total[5m]) > 0
+      for: 15m
+      labels:
+        severity: warning
+    - alert: AlertmanagerNotificationFailures
+      annotations:
+        description: Notifications are failing at {{ $value }}/s.
+        runbook_url: https://runbooks.prometheus-operator.dev/runbooks/alertmanager/alertmanagerfailedtosendalerts
+        summary: Alertmanager failing to send notifications via {{ $labels.integration
+          }}
+      expr: sum by(integration)(rate(alertmanager_notifications_failed_total[5m]))
+        > 0
+      for: 15m
+      labels:
+        severity: warning
+    - alert: EmptyScrape
+      annotations:
+        description: Scrape succeeds but returns no samples (silent blind spot).
+        summary: Target {{ $labels.job }}/{{ $labels.instance }} is up but exposes
+          0 samples
+      expr: max by(job,instance)(scrape_samples_scraped{job!="ceph-mgr-prometheus"}
+        == 0 and on(job,instance) up == 1)
+      for: 15m
+      labels:
+        severity: warning

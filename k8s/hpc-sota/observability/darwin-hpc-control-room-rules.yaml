@@ -106,7 +106,7 @@ spec:
             runbook: /home/devsounio/beagle/k8s/hpc-sota/observability/README.md
             verify: /home/devsounio/beagle/k8s/hpc-sota/observability/verify-darwin-hpc-observability.sh
         - alert: DarwinSounioWorkspaceHabitatUnavailable
-          expr: max(kube_statefulset_status_replicas_ready{namespace="beagle",statefulset="sounio-workspace-habitat"}) < 1
+          expr: max(kube_statefulset_status_replicas_ready{namespace="beagle",statefulset="sounio-workspace-control"}) < 1
           for: 5m
           labels:
             domain: workspace
