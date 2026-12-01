@@ -11,6 +11,14 @@ import Foundation
 @MainActor
 extension ConversationStore {
 
+    /// Local orchestration modes defer to the cluster voice; explicit model selections stay intact.
+    static func clusterVoiceModel(for selection: String?) -> String? {
+        switch selection {
+        case "moe", "local-uncensored": nil
+        default: selection
+        }
+    }
+
     /// Friendly voice name for the Live Activity — mirrors ChatDepth's labels (BeagleCockpit layer,
     /// not importable from here) so the lock screen says "Sonnet 5" instead of "claude-sonnet-5".
     private func voiceLabel(for model: String?) -> String {
@@ -46,8 +54,7 @@ extension ConversationStore {
         if let summary = currentRollingSummary(), !summary.isEmpty {
             let epUser = "[Contexto episódico acumulado desta conversa: \(summary)]"
             let epAssistant = "Tenho todo esse contexto episódico vivo comigo."
-            history.append(["role": "user", "content": epUser])
-            history.append(["role": "assistant", "content": epAssistant])
+            // Cluster history contains real turns only; its rolling summary travels in system context.
             directTurns.append(DirectBrainTurn(role: "user", content: epUser))
             directTurns.append(DirectBrainTurn(role: "assistant", content: epAssistant))
         }
@@ -349,16 +356,25 @@ extension ConversationStore {
             }
             return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
         }()
-        let clusterVoiceModel: String? = (voiceModel == "moe" || voiceModel == "local-uncensored") ? DirectBrainCredentials.openAIModel : voiceModel
+        // Local/MoE modes do not name a cluster model. Let the server choose its
+        // configured voice instead of forwarding a direct-provider model it may not serve.
+        let clusterVoiceModel = Self.clusterVoiceModel(for: voiceModel)
 
         // STREAM tokens live from /api/mobile/v1/chat/stream. The user sees the
         // companion typing as the model emits — no more 7-9s frozen wait.
         // Falls back to the buffered /chat endpoint on stream failure so the chat
         // never goes completely dark.
+        let originalUserTurn = ChatUserTurn(
+            id: userMessage.id.uuidString,
+            sessionId: persistenceConversationId,
+            content: userMessage.content,
+            occurredAt: userMessage.timestamp
+        )
         let chaoDoServidor = PisoLocal.MarcaDoChao()
         let stream = client.chatStream(
             prompt: contextualPrompt,
             system: clusterSystemInstruction,
+            userTurn: originalUserTurn,
             projectSlug: projectSlug,
             projectFamily: projectFamily,
             publicationScope: publicationScope,
@@ -490,6 +506,7 @@ extension ConversationStore {
         let result = await client.chat(
             prompt: contextualPrompt,
             system: clusterSystemInstruction,
+            userTurn: originalUserTurn,
             projectSlug: projectSlug,
             projectFamily: projectFamily,
             publicationScope: publicationScope,

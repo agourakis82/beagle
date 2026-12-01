@@ -224,6 +224,7 @@ extension BeagleClient {
     public func llmComplete(
         prompt: String,
         system: String? = nil,
+        userTurn: ChatUserTurn? = nil,
         projectSlug: String = "sounio",
         projectFamily: ProjectFamily? = nil,
         publicationScope: PublicationScope? = nil,
@@ -247,22 +248,10 @@ extension BeagleClient {
         imageBase64: String? = nil,
         imageMimeType: String? = nil
     ) async -> Truthful<ChatResponse> {
-        let effectivePrompt: String
-        if let system, !system.isEmpty {
-            effectivePrompt = """
-            System instruction:
-            \(system)
-
-            User prompt:
-            \(prompt)
-            """
-        } else {
-            effectivePrompt = prompt
-        }
         let family = projectFamily ?? .fromProjectSlug(projectSlug)
         let scope = publicationScope ?? .forProjectFamily(family)
         var body: [String: any Sendable] = [
-            "prompt": effectivePrompt,
+            "prompt": prompt,
             "projectSlug": projectSlug,
             "projectFamily": family.rawValue,
             "publicationScope": scope.rawValue,
@@ -275,6 +264,7 @@ extension BeagleClient {
             "clientTime": ISO8601DateFormatter().string(from: Date()),
             "timezone": TimeZone.current.identifier
         ]
+        Self.addChatPrompt(prompt: prompt, system: system, userTurn: userTurn, to: &body)
         if let lastContactAt {
             body["lastContactAt"] = ISO8601DateFormatter().string(from: lastContactAt)
         }
