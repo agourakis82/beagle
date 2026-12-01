@@ -144,3 +144,49 @@ extension BeagleSurface {
         return out
     }
 }
+
+// MARK: - Living shell background
+
+struct ShellPresenceGradient: View {
+    let presence: BeaglePresenceState
+    let cognitivePosture: CognitivePosture
+    @State private var phase: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        MeshGradient(
+            width: 3, height: 3,
+            points: animatedPoints,
+            colors: gradientColors
+        )
+        .ignoresSafeArea()
+        .onAppear {
+            guard !reduceMotion, !ProcessInfo.processInfo.arguments.contains("--ui-testing") else { return }
+            withAnimation(.easeInOut(duration: 9).repeatForever(autoreverses: true)) {
+                phase = 1
+            }
+        }
+    }
+
+    private var animatedPoints: [SIMD2<Float>] {
+        let d: Float = reduceMotion ? 0 : Float(phase) * 0.07
+        return [
+            SIMD2(0,     0),       SIMD2(0.5,     0),        SIMD2(1,     0),
+            SIMD2(0+d,   0.5-d),   SIMD2(0.5+d,   0.5+d),    SIMD2(1-d,   0.5+d),
+            SIMD2(0,     1),       SIMD2(0.5,     1),        SIMD2(1,     1)
+        ]
+    }
+
+    // Dark-only living shell: deep void base with a state-tinted glow at the top.
+    // No black overlay (the old one muted it to death); `.glow` is now `.clear`
+    // post-redesign, so the presence color comes from `.tint`.
+    private var gradientColors: [Color] {
+        let tint = presence.tint
+        let deep = Color(red: 0.02, green: 0.03, blue: 0.07)
+        return [
+            tint.opacity(0.28), tint.opacity(0.10), Color(white: 0.045),
+            tint.opacity(0.12), Color(white: 0.035), tint.opacity(0.14),
+            deep,               deep,                Color(white: 0.03)
+        ]
+    }
+}

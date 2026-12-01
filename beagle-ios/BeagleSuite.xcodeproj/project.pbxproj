@@ -38,6 +38,7 @@
 		4F30330ABC2C3224A105FB72 /* BeagleWorkbenchKit in Frameworks */ = {isa = PBXBuildFile; productRef = 19404BEBA13FB54406BE5069 /* BeagleWorkbenchKit */; };
 		516E1D231C1D60DF1ECDB5A1 /* BeagleShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CEC7FE0EE0D0A7399591E5E4 /* BeagleShare.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		53B8479DB1330CE984F0FC29 /* MessageBubble.swift in Sources */ = {isa = PBXBuildFile; fileRef = 235FEA192D29E895FB53AC4D /* MessageBubble.swift */; };
+		D70800000000000000000018 /* MessageBubble+Markdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70800000000000000000008 /* MessageBubble+Markdown.swift */; };
 		558DF95BA7821C7D9511DA64 /* DiagnosticsRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D4BA72803405548EE389C05 /* DiagnosticsRunner.swift */; };
 		55D8D184BB16F4D3937C7CA9 /* SplatIO in Frameworks */ = {isa = PBXBuildFile; productRef = C83F01D48E457542E2504B42 /* SplatIO */; };
 		5C9E692155B7BB186AD319CD /* AgentSessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 287C64605E5D53C799744EFA /* AgentSessionView.swift */; };
@@ -244,6 +245,7 @@
 		189F9DCDE0C15DEF48A24B21 /* ChatBubbleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatBubbleView.swift; sourceTree = "<group>"; };
 		1A6266364731B5C6EF907DE7 /* SpatialThoughtsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpatialThoughtsView.swift; sourceTree = "<group>"; };
 		235FEA192D29E895FB53AC4D /* MessageBubble.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageBubble.swift; sourceTree = "<group>"; };
+		D70800000000000000000008 /* MessageBubble+Markdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MessageBubble+Markdown.swift"; sourceTree = "<group>"; };
 		277E436B81E53CF23CE43DA1 /* HyperbolicGraphView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HyperbolicGraphView.swift; sourceTree = "<group>"; };
 		287C64605E5D53C799744EFA /* AgentSessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSessionView.swift; sourceTree = "<group>"; };
 		2C4128C7822635F0B4D0B966 /* PresencePill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresencePill.swift; sourceTree = "<group>"; };
@@ -591,6 +593,7 @@
 				BEAF00050000000000000106 /* ChatScreen+Sheets.swift */,
 				441B0B8029610015FF9F9B56 /* CompanionPresence.swift */,
 				235FEA192D29E895FB53AC4D /* MessageBubble.swift */,
+				D70800000000000000000008 /* MessageBubble+Markdown.swift */,
 			);
 			path = Companion;
 			sourceTree = "<group>";
@@ -1178,6 +1181,7 @@
 				88C136823E49CE00F3BACA50 /* MatrixMathUtil.swift in Sources */,
 				4E33B6ACECC471E64754FB9D /* MemoryLensDetailView.swift in Sources */,
 				53B8479DB1330CE984F0FC29 /* MessageBubble.swift in Sources */,
+				D70800000000000000000018 /* MessageBubble+Markdown.swift in Sources */,
 				2E61BDB009F282CB1A3CCCE7 /* MetalClusterView.swift in Sources */,
 				6793B25D5614DB8D752B4AA7 /* MetalKitSceneRenderer.swift in Sources */,
 				07B8D37F69C9E4CB96C4998B /* MetalKitSceneView.swift in Sources */,
