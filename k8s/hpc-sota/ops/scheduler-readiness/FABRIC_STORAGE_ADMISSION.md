@@ -4,10 +4,10 @@
 `AdmissionCheck/fabric-storage-readiness`.
 
 It is intentionally not a Kubernetes Deployment yet. The current readiness
-inputs are host-local:
+inputs use host + cluster checks:
 
-- GPU fabric host checks through SSH and `gpu-fabric-gate.sh`
-- OrangeFS mount state at `/var/lib/orangefs-lab/client-runtime/mnt`
+- GPU fabric host checks through SSH and `gpu-fabric-gate.sh` (`10.210.0.0/24` MTU 9000)
+- Shared CephFS (`4.5 TiB`) mount state at `/var/lib/cephfs-slurm/training` and Slurm `/orangefs/training`
 - cross-lane GPU ownership from `ops/gpu-lease`
 
 Running this in-cluster would require a purpose-built image, RBAC, and a clean
@@ -65,7 +65,7 @@ It marks the check `Ready` only when:
 
 - Kubernetes-side GPU fabric preflight passes
 - host-to-host `10.210` fabric preflight passes
-- OrangeFS is mounted as `pvfs2`
+- Shared training storage is mounted as `ceph` / `fuse.ceph-fuse` at `${ORANGEFS_MOUNT:-/var/lib/cephfs-slurm/training}` or `/orangefs/training` inside `deploy/slurm-pilot-login-slinky`
 - `gpu-lease` reports no active Slurm, Kubernetes, or host GPU owner
 
 If any gate is unavailable, it sets:
@@ -87,11 +87,13 @@ The staged attachment manifest is:
 /home/devsounio/beagle/k8s/hpc-sota/kueue/clusterqueue.with-admissioncheck.example.yaml
 ```
 
-It scopes the AdmissionCheck to GPU ResourceFlavors only:
+It scopes the AdmissionCheck to NVIDIA GPU ResourceFlavors only:
 
 - `gpu-any`
 - `gpu-l4`
 - `gpu-rtx-a5000`
+- `gpu-quadro-rtx-8000`
 - `gpu-rtx-4000-ada`
+- `gpu-gb10`
 
-CPU-only Kueue work should not wait on the GPU fabric/storage gate.
+CPU-only and FPGA (`fpga-u250`) Kueue work should not wait on the GPU fabric/storage gate.

@@ -1,5 +1,11 @@
 # Cluster CPU/Compute Tiers — Converged k8s + Slurm Policy
 
+> **2026-12-01 Live Cluster Status (Phases 1–14):**
+> The 8-node converged Kubernetes + `slurm-pilot` cluster is live with **7 active Slurm workers** (`dl380` `96` CPU + `radeon` + `u250`, `dl380p` `96` CPU `cpu-hpc`, `r740` `80` CPU + `a5000` + `quadro_rtx_8000`, `r770` `128` CPU + `l4`, `5860` `12` CPU + `rtx4000ada`, `spark-8e54` `20` ARM64 CPU + `gb10`, `spark-3c59` `20` ARM64 CPU + `gb10`) and `4.5 TiB` kernel `ceph` `/orangefs/training`. `t560-proxmox` (`cpuops-t560-proxmox` / `cpu-ops`) is **hardware-drained** (`DIMM B1` + `/dev/sde`) — submit heavy CPU jobs to **`cpu-hpc`** and multi-node ARM64 jobs to **`spark-pair`** (`109.02 Gb/s` RoCE), not `cpu-ops`.
+> See [AGENT_BOOTSTRAP.md](/home/devsounio/beagle/k8s/hpc-sota/AGENT_BOOTSTRAP.md) and [README.md](/home/devsounio/beagle/k8s/hpc-sota/README.md) for current quotas.
+
+*(Historical 2026-06-27 sizing notes below preserved for context)*
+
 > Autor: cluster-ops · 2026-06-27 · Cluster convergido: k8s (plataforma/serving) + Slurm (HPC batch) no mesmo metal.
 > Decisão central: **quanto de cada nó o Slurm pode tomar sem estrangular os serviços co-residentes.**
 > O teto do Slurm por nó = `spec.slurmd.resources.limits.cpu` no NodeSet CR (`nodesets.slinky.slurm.net`, ns `slurm-pilot`).

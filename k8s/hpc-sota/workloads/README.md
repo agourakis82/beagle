@@ -26,9 +26,8 @@ Current first-run status:
 - `sounio-compiler-foundry`: dry-run and snapshot smoke green; live full
   compiler submission is intentionally operator-triggered
 
-Current operational note:
+Current operational note (`2026-12-01` — CephFS + RoCE `10.210` Live):
 
-- `t560` now mounts the same OrangeFS training path for control-plane visibility
-- when `t560` briefly shows stale or inconsistent reads after intense writer-side
-  churn, restarting `orangefs-client-runtime.service` there restores visibility
-  without changing the workload result on the GPU clients
+- Shared datasets & checkpoints live on `4.5 TiB` CephFS (`/var/lib/cephfs-slurm/training/{datasets,checkpoints}` on compute hosts; `/orangefs/training` inside all `7/7` Slurm workers).
+- GPU workloads attach to the MTU-9000 RoCE fabric `beagle/gpu-fabric-10-210`.
+- Legacy PVFS2 (`orangefs-client-runtime.service` / `/var/lib/orangefs-lab/...`) has been retired.

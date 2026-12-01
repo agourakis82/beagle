@@ -14,7 +14,6 @@ spec:
     spec:
       restartPolicy: Never
       nodeSelector:
-        sounio.dev/orangefs-client: "true"
         sounio.dev/compute: heavy
         sounio.dev/pool: gpu-batch
       tolerations:
@@ -96,11 +95,11 @@ spec:
       volumes:
         - name: datasets
           hostPath:
-            path: /var/lib/orangefs-lab/client-runtime/mnt/training-orangefs/datasets
+            path: /var/lib/cephfs-slurm/training/datasets
             type: DirectoryOrCreate
         - name: checkpoints
           hostPath:
-            path: /var/lib/orangefs-lab/client-runtime/mnt/training-orangefs/checkpoints
+            path: /var/lib/cephfs-slurm/training/checkpoints
             type: DirectoryOrCreate
         - name: scratch
           emptyDir: {}

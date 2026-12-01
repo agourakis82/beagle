@@ -3,7 +3,15 @@ kind: ClusterQueue
 metadata:
   name: sounio-hpc
 spec:
+  flavorFungibility:
+    whenCanBorrow: MayStopSearch
+    whenCanPreempt: TryNextFlavor
   namespaceSelector: {}
+  preemption:
+    borrowWithinCohort:
+      policy: Never
+    reclaimWithinCohort: Never
+    withinClusterQueue: Never
   queueingStrategy: BestEffortFIFO
   admissionChecksStrategy:
     admissionChecks:
@@ -12,17 +20,25 @@ spec:
           - gpu-any
           - gpu-l4
           - gpu-rtx-a5000
+          - gpu-quadro-rtx-8000
           - gpu-rtx-4000-ada
+          - gpu-gb10
   resourceGroups:
     - coveredResources: ["cpu", "memory"]
       flavors:
         - name: cpu-any
           resources:
             - name: cpu
-              nominalQuota: 192
+              nominalQuota: "384"
             - name: memory
-              nominalQuota: 768Gi
+              nominalQuota: 1024Gi
         - name: cpu-batch-r770
+          resources:
+            - name: cpu
+              nominalQuota: 64
+            - name: memory
+              nominalQuota: 256Gi
+        - name: cpu-tas
           resources:
             - name: cpu
               nominalQuota: 64
@@ -33,24 +49,43 @@ spec:
         - name: gpu-any
           resources:
             - name: nvidia.com/gpu
-              nominalQuota: 3
+              nominalQuota: "6"
             - name: rdma/sounio_gpu_fabric
-              nominalQuota: 3000
+              nominalQuota: "6000"
         - name: gpu-l4
           resources:
             - name: nvidia.com/gpu
-              nominalQuota: 1
+              nominalQuota: "1"
             - name: rdma/sounio_gpu_fabric
-              nominalQuota: 1000
+              nominalQuota: "1000"
         - name: gpu-rtx-a5000
           resources:
             - name: nvidia.com/gpu
-              nominalQuota: 1
+              nominalQuota: "2"
             - name: rdma/sounio_gpu_fabric
-              nominalQuota: 1000
+              nominalQuota: "2000"
+        - name: gpu-quadro-rtx-8000
+          resources:
+            - name: nvidia.com/gpu
+              nominalQuota: "1"
+            - name: rdma/sounio_gpu_fabric
+              nominalQuota: "1000"
         - name: gpu-rtx-4000-ada
           resources:
             - name: nvidia.com/gpu
-              nominalQuota: 1
+              nominalQuota: "1"
             - name: rdma/sounio_gpu_fabric
-              nominalQuota: 1000
+              nominalQuota: "1000"
+        - name: gpu-gb10
+          resources:
+            - name: nvidia.com/gpu
+              nominalQuota: "2"
+            - name: rdma/sounio_gpu_fabric
+              nominalQuota: "2000"
+    - coveredResources: ["sounio.dev/u250"]
+      flavors:
+        - name: fpga-u250
+          resources:
+            - name: sounio.dev/u250
+              nominalQuota: "1"
+  stopPolicy: None

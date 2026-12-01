@@ -1,6 +1,11 @@
 # DGX Spark — Plano de Integração ao Cluster (Fase 2 do roadmap SOTA)
 
-> Autor: cluster-ops · Data: 2026-06-27 · Status: **runbook pré-execução** (Sparks ainda em Wi-Fi, sem fabric)
+> **2026-12-01 Live Status (INTEGRADO & VERIFICADO):**
+> Both `spark-8e54` and `spark-3c59` are joined to Kubernetes (`v1.35.5` ARM64) and Slurm `slurm-pilot` (`gpuorangefs-multi-spark-8e54` & `gpuorangefs-multi-spark-3c59` on partitions `spark-pair` and `gpu-orangefs`, Typed GRES `--gres=gpu:gb10:1`), with `rocep1s0f1` `200G` RoCE (`109.02 Gb/s` peak `ib_write_bw`), native ARM64 `gcc 13.3.0`/`pmix`/`ibverbs`, and `4.5 TiB` kernel `ceph` `/orangefs/training` verified via canonical smoke [73-submit-spark-pair-roce-smoke.sh](/home/devsounio/beagle/k8s/hpc-sota/slurm-pilot/scripts/73-submit-spark-pair-roce-smoke.sh) (job `33910 COMPLETED 0:0`). Note that `spark-3c59` also hosts `VLLM::EngineCore` protected by Prolog `[GPU-GUARD]`.
+
+*(Original 2026-06-27 design notes below preserved for context)*
+
+> Autor: cluster-ops · Data: 2026-06-27 · Status: histórico pré-execução.
 > Objetivo: trazer os 2 DGX Spark (GB10) de "ilhas de inferência Ollama" para **membros de primeira classe** do
 > supercomputador — fabric 200G RoCE, schedulável (k8s/Slurm), e capaz de coletivos NCCL cross-node GB10↔GB10.
 
@@ -33,7 +38,7 @@
   `ibv_devinfo`, e um `nccl-tests all_reduce_perf` GB10↔GB10 antes de declarar pronto.
 - Arista RoCE QoS (memória [[project_arista_roce_qos]]): PFC, ECN, jumbo 9214 nas portas GPU — replicar config p/
   as portas onde os Sparks entrarem.
-- mgmt Arista: 192.168.3.229 admin/Arista123 (sshpass).
+- mgmt Arista: `192.168.3.229` (use SSH key / secret vault; never hardcode switch credentials in repo docs).
 
 ## 3. Join ao k8s (heterogêneo arm64) — o desafio real
 

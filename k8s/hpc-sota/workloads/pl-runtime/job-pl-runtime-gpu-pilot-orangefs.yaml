@@ -12,7 +12,7 @@ spec:
       labels:
         app.kubernetes.io/name: pl-runtime-gpu-pilot-orangefs
       annotations:
-        k8s.v1.cni.cncf.io/networks: beagle/gpu-fabric-10-200-pilot
+        k8s.v1.cni.cncf.io/networks: beagle/gpu-fabric-10-210
     spec:
       restartPolicy: Never
       runtimeClassName: nvidia
@@ -21,7 +21,6 @@ spec:
         sounio.dev/accelerator-class: gpu
         sounio.dev/compute: heavy
         sounio.dev/pool: gpu-batch
-        sounio.dev/orangefs-client: "true"
       tolerations:
         - key: sounio.dev/pool
           operator: Equal
@@ -156,11 +155,11 @@ spec:
             type: File
         - name: datasets
           hostPath:
-            path: /var/lib/orangefs-lab/client-runtime/mnt/training-orangefs/datasets
+            path: /var/lib/cephfs-slurm/training/datasets
             type: DirectoryOrCreate
         - name: checkpoints
           hostPath:
-            path: /var/lib/orangefs-lab/client-runtime/mnt/training-orangefs/checkpoints
+            path: /var/lib/cephfs-slurm/training/checkpoints
             type: DirectoryOrCreate
         - name: scratch
           emptyDir: {}

@@ -62,6 +62,11 @@ fi
 
 if kctl get clusterqueues.kueue.x-k8s.io sounio-hpc >/dev/null 2>&1; then
   pass "ClusterQueue/sounio-hpc exists"
+  if kctl get clusterqueues.kueue.x-k8s.io sounio-hpc -o jsonpath='{range .spec.resourceGroups[*].coveredResources[*]}{@}{"\n"}{end}' 2>/dev/null | grep -qx 'sounio.dev/u250'; then
+    pass "ClusterQueue/sounio-hpc covers sounio.dev/u250 (fpga-u250)"
+  else
+    warn "ClusterQueue/sounio-hpc does not cover sounio.dev/u250"
+  fi
 else
   fail "ClusterQueue/sounio-hpc is missing"
 fi

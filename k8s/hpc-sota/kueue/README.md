@@ -60,10 +60,9 @@ The reconciler/runbook is:
 
 - [/home/devsounio/beagle/k8s/hpc-sota/ops/scheduler-readiness/FABRIC_STORAGE_ADMISSION.md](/home/devsounio/beagle/k8s/hpc-sota/ops/scheduler-readiness/FABRIC_STORAGE_ADMISSION.md)
 
-## Notes
+## Notes (`2026-12-01` — 10 ResourceFlavors / 3 ResourceGroups Live)
 
-- The example quotas match the current 3-GPU lab.
-- This should evolve alongside the next GPUs you add.
+- The manifests match the live 8-node cluster (`384` CPUs / `1024Gi`, `6` NVIDIA GPUs + `6000` RDMA slots across `r770`, `r740`, `5860`, `spark-8e54`, `spark-3c59`, plus `1` Xilinx Alveo U250 FPGA `sounio.dev/u250` on `dl380-proxmox`).
 - Pair this with `JobSet` for distributed training.
 - Kueue is the authority for Kubernetes workloads only. It does not admit,
   cancel, reserve, or preempt Slurm jobs in the current lab.
@@ -71,20 +70,23 @@ The reconciler/runbook is:
   it is not a substitute for the `gpu-lease` Slurm/Kubernetes ownership guard.
 - `AdmissionCheck/fabric-storage-readiness` is a seed object for the next
   controller. It is intentionally not referenced from `ClusterQueue/sounio-hpc`
-  yet; adding it to `spec.admissionChecksStrategy` before the reconciler is
-  scheduled would hold GPU workloads indefinitely.
-- The staged attachment manifest scopes the check to GPU flavors only. CPU-only
-  Kueue work must not wait on GPU fabric or OrangeFS lease gates.
+  yet; adding it to `spec.admissionChecksStrategy` before the reconciler timer is
+  enabled would hold GPU workloads indefinitely.
+- The staged attachment manifest scopes the check to NVIDIA GPU flavors only (`gpu-any`, `gpu-l4`, `gpu-rtx-a5000`, `gpu-quadro-rtx-8000`, `gpu-rtx-4000-ada`, `gpu-gb10`). CPU-only
+  and FPGA Kueue work do not wait on GPU fabric lease gates.
 - The common GPU truth surface is:
   - `/home/devsounio/beagle/k8s/hpc-sota/ops/gpu-lease status`
   - `/home/devsounio/projects/sounio/GPU_LEASES.json`
-- Keep Kueue ResourceFlavors aligned with the physical lease domains:
+- Keep Kueue `ResourceFlavor`s aligned with the physical lease domains:
   - `gpu-l4` -> `r770-proxmox`
   - `gpu-rtx-a5000` -> `r740-proxmox`
+  - `gpu-quadro-rtx-8000` -> `r740-proxmox`
   - `gpu-rtx-4000-ada` -> `5860-proxmox`
-- The GPU ResourceFlavors are bound to `Topology/gpu-fabric-10-210` through
-  `spec.topologyName`, so Kueue has an explicit locality model for the current
-  three-node GPU fabric.
+  - `gpu-gb10` -> `spark-8e54` & `spark-3c59` (ARM64 Grace Blackwell)
+  - `fpga-u250` -> `dl380-proxmox` (`sounio.dev/u250`)
+  - `cpu-any` / `cpu-batch-r770` / `cpu-tas` -> CPU batch pools
+- The heterogeneous GPU ResourceFlavors are bound to `Topology/gpu-fabric-10-210` through
+  `spec.topologyName`, so Kueue has an explicit locality model for the MTU-9000 RoCE mesh.
 - Do not increase Kueue GPU quota just because Slurm has admitted a node; the
   bridge between Kueue quota and Slurm lease state does not exist yet.
 - The current heterogeneous training lane uses:
