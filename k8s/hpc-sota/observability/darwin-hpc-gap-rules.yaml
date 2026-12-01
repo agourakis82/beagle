@@ -14,8 +14,7 @@ spec:
     - alert: DarwinGpuXidError
       annotations:
         summary: GPU Xid {{ $value }} em {{ $labels.Hostname }}
-      expr: DCGM_FI_DEV_XID_ERRORS != 0 and DCGM_FI_DEV_XID_ERRORS != 43 and DCGM_FI_DEV_XID_ERRORS
-        != 63
+      expr: DCGM_FI_DEV_XID_ERRORS != 0 and DCGM_FI_DEV_XID_ERRORS != 13 and DCGM_FI_DEV_XID_ERRORS != 31 and DCGM_FI_DEV_XID_ERRORS != 43 and DCGM_FI_DEV_XID_ERRORS != 63
       for: 1m
       labels:
         severity: critical

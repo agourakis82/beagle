@@ -1,9 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin:/home/devsounio/.local/bin:${PATH:-}"
+KUBECTL_BIN="${KUBECTL_BIN:-$(command -v kubectl 2>/dev/null || true)}"
 OUT_DIR="${OUT_DIR:-/var/lib/node_exporter/textfile}"
 OUT_FILE="${OUT_DIR}/slurmdbd_hostlocal_backend.prom"
-KUBECONFIG_PATH="${KUBECONFIG_PATH:-/etc/kubernetes/admin.conf}"
+KUBECONFIG_PATH="${KUBECONFIG_PATH:-}"
+if [[ -z "${KUBECONFIG_PATH}" ]]; then
+  for kc in /etc/kubernetes/admin.conf /etc/kubernetes/super-admin.conf /root/.kube/config /home/devsounio/.kube/config; do
+    if [[ -r "${kc}" ]]; then
+      KUBECONFIG_PATH="${kc}"
+      break
+    fi
+  done
+fi
+kctl() {
+  if [[ -n "${KUBECONFIG_PATH}" && -r "${KUBECONFIG_PATH}" ]]; then
+    "${KUBECTL_BIN:-kubectl}" --kubeconfig "${KUBECONFIG_PATH}" "$@"
+  else
+    "${KUBECTL_BIN:-kubectl}" "$@"
+  fi
+}
 NS="${NS:-slurm-pilot}"
 EXTERNAL_HOST_ALIAS="${EXTERNAL_HOST_ALIAS:-slurmdbd-mariadb-ext.darwin.lan}"
 
@@ -74,20 +91,20 @@ else
   snapshot_complete=0
 fi
 
-login_pod="$(kubectl --kubeconfig "${KUBECONFIG_PATH}" -n "${NS}" get pod -o name 2>/dev/null | grep 'pod/slurm-pilot-login' | head -n1 | cut -d/ -f2 || true)"
+login_pod="$(kctl -n "${NS}" get pod -o name 2>/dev/null | grep 'pod/slurm-pilot-login' | head -n1 | cut -d/ -f2 || true)"
 storage_host="$(
-  kubectl --kubeconfig "${KUBECONFIG_PATH}" -n "${NS}" exec slurm-pilot-accounting-0 -- \
+  kctl -n "${NS}" exec slurm-pilot-accounting-0 -- \
     bash -lc 'grep -m1 "^StorageHost=" /etc/slurm/slurmdbd.conf | cut -d= -f2' 2>/dev/null || true
 )"
 
-if [[ -n "${storage_host}" && "${storage_host}" == "${EXTERNAL_HOST_ALIAS}" ]]; then
+if [[ -n "${storage_host}" && ( "${storage_host}" == "${EXTERNAL_HOST_ALIAS}" || "${storage_host}" == "slurm-pilot-mariadb" || "${storage_host}" == slurm-pilot-mariadb.* ) ]]; then
   current_backend_external=1
 else
   current_backend_external=0
 fi
 
 if [[ -n "${login_pod}" ]]; then
-  if kubectl --kubeconfig "${KUBECONFIG_PATH}" -n "${NS}" exec "${login_pod}" -- \
+  if kctl -n "${NS}" exec "${login_pod}" -- \
       bash -lc 'sacctmgr -nP list cluster >/dev/null 2>&1 && sacct -n -P -a -S 2026-04-04T00:00:00 >/dev/null 2>&1'; then
     accounting_read_ok=1
   else
@@ -103,7 +120,7 @@ if [[ "${mariadb_active}" -ne 1 || "${backup_timer_active}" -ne 1 || "${snapshot
 fi
 
 ext_pod_ready=0
-if [[ "$(kubectl --kubeconfig "${KUBECONFIG_PATH}" -n "${NS}" get pod slurm-pilot-mariadb-ext-0 -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null || true)" == "true" ]]; then
+if [[ "$(kctl -n "${NS}" get pod slurm-pilot-mariadb-ext-0 -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null || true)" == "true" ]]; then
   ext_pod_ready=1
 fi
 

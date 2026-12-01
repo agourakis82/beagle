@@ -45,8 +45,12 @@ data:
     }
 
 
-    def run(cmd, timeout=30):
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    def run(cmd, timeout=30, input=None):
+        try:
+            return subprocess.run(cmd, input=input, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            out = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+            return subprocess.CompletedProcess(cmd, 124, stdout=out, stderr=f"TimeoutExpired after {timeout}s")
 
 
     def kexec(pod, container, args, timeout=30):
@@ -91,12 +95,10 @@ data:
             },
             "data": {"state.json": json.dumps(state, indent=2, sort_keys=True)},
         }
-        proc = subprocess.run(
+        proc = run(
             ["kubectl", "-n", NS, "apply", "-f", "-"],
-            input=json.dumps(cm_obj),
-            capture_output=True,
-            text=True,
             timeout=30,
+            input=json.dumps(cm_obj),
         )
         if proc.returncode != 0:
             print(f"[WARN] failed saving state ConfigMap: {proc.stderr.strip()}", file=sys.stderr)
@@ -492,10 +494,11 @@ data:
         reaper_pids = ""
         if login_pod:
             reaper_script = open("/scripts/reaper.sh", encoding="utf-8").read()
-            subprocess.run(
+            run(
                 ["kubectl", "-n", NS, "exec", "-i", login_pod, "-c", "login", "--", "sh", "-c",
                  "mkdir -p /root/.reaper && cat > /root/.reaper/reaper.sh && chmod +x /root/.reaper/reaper.sh"],
-                input=reaper_script, text=True, timeout=20,
+                timeout=20,
+                input=reaper_script,
             )
             chk = kexec(login_pod, "login", ["sh", "-c",
                 "if ! pgrep -f 'reaper[.]sh' >/dev/null 2>&1; then setsid nohup sh /root/.reaper/reaper.sh >/root/.reaper/daemon.out 2>&1 </dev/null & sleep 1; fi; pgrep -f 'reaper[.]sh' | tr '\\n' ' '"
@@ -551,14 +554,15 @@ data:
             for _, tpod, tcont in targets:
                 kexec(tpod, tcont, ["python3", "-c", sync_code], timeout=15)
                 if tcont == "slurmd":
-                    subprocess.run(
+                    run(
                         ["kubectl", "-n", NS, "exec", "-i", tpod, "-c", tcont, "--", "sh", "-c",
                          "cat > /usr/local/bin/darwin-task-prolog.sh && chmod 0755 /usr/local/bin/darwin-task-prolog.sh && "
                          "if getent passwd sounio >/dev/null 2>&1; then "
                          "  shome=$(getent passwd sounio | cut -d: -f6); suid=$(getent passwd sounio | cut -d: -f3); sgid=$(getent passwd sounio | cut -d: -f4); "
                          "  mkdir -p \"$shome\" && chown \"$suid:$sgid\" \"$shome\" 2>/dev/null || true; "
                          "fi"],
-                        input=tp_src, text=True, timeout=15,
+                        timeout=15,
+                        input=tp_src,
                     )
                 nss_synced += 1
         metrics["nss_and_taskprolog_synced"] = nss_synced
@@ -584,10 +588,11 @@ data:
                             ceph_secret_b64 = sres.stdout.strip()
                     if ceph_secret_b64:
                         raw_key = base64.b64decode(ceph_secret_b64).decode("utf-8").strip()
-                        subprocess.run(
+                        run(
                             ["kubectl", "-n", NS, "exec", "-i", wpod, "-c", "slurmd", "--", "sh", "-c",
                              "mkdir -p /etc/ceph && umask 077 && cat > /etc/ceph/slurm-training.secret && chmod 0600 /etc/ceph/slurm-training.secret"],
-                            input=raw_key + "\n", text=True, timeout=15,
+                            timeout=15,
+                            input=raw_key + "\n",
                         )
                 heal_mount = kexec(wpod, "slurmd", [
                     "sh", "-c",

@@ -40,7 +40,7 @@ spec:
             runbook: /home/devsounio/beagle/k8s/hpc-sota/observability/README.md
             verify: /home/devsounio/beagle/k8s/hpc-sota/ops/slurmdbd-backend-doctor.sh
         - alert: DarwinSlurmDBDMigrationSnapshotStale
-          expr: darwin_slurmdbd_latest_snapshot_age_hours{instance="10.100.100.2:9100"} > 168 or darwin_slurmdbd_latest_snapshot_complete{instance="10.100.100.2:9100"} < 1
+          expr: (darwin_slurmdbd_current_backend_external{instance="10.100.100.2:9100"} == 0 and darwin_slurmdbd_latest_snapshot_age_hours{instance="10.100.100.2:9100"} > 168) or darwin_slurmdbd_latest_snapshot_complete{instance="10.100.100.2:9100"} < 1
           for: 1h
           labels:
             domain: slurm

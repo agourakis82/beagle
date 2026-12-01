@@ -41,7 +41,7 @@ else
   for node in "${NODES[@]}"; do
     echo "[gpuorangefs-pool-autoheal] checking ${node}"
     set +e
-    output="$("${AUTOHEAL_BIN}" "${node}" 2>&1)"
+    output="$(timeout 45 "${AUTOHEAL_BIN}" "${node}" 2>&1)"
     rc=$?
     set -e
     printf '%s\n' "${output}"

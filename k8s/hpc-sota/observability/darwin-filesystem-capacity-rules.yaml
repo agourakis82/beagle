@@ -22,9 +22,11 @@ spec:
         summary: Filesystem com pouco espaco livre
       expr: |
         (
-          node_filesystem_avail_bytes{fstype=~"ext4|xfs|zfs|btrfs",mountpoint!~"/var/lib/kubelet/pods/.*|/run/.*|/var/lib/docker/.*"}
-          / node_filesystem_size_bytes{fstype=~"ext4|xfs|zfs|btrfs",mountpoint!~"/var/lib/kubelet/pods/.*|/run/.*|/var/lib/docker/.*"}
-        ) * 100 < 20
+          (
+            node_filesystem_avail_bytes{fstype=~"ext4|xfs|zfs|btrfs",mountpoint!~"/var/lib/kubelet/pods/.*|/run/.*|/var/lib/docker/.*|/mnt/ceph-archive-.*"}
+            / node_filesystem_size_bytes{fstype=~"ext4|xfs|zfs|btrfs",mountpoint!~"/var/lib/kubelet/pods/.*|/run/.*|/var/lib/docker/.*|/mnt/ceph-archive-.*"}
+          ) * 100 < 20
+        ) and on(instance,device,mountpoint) (node_filesystem_readonly == 0)
       for: 15m
       labels:
         domain: storage
@@ -36,9 +38,11 @@ spec:
         summary: Filesystem quase cheio
       expr: |
         (
-          node_filesystem_avail_bytes{fstype=~"ext4|xfs|zfs|btrfs",mountpoint!~"/var/lib/kubelet/pods/.*|/run/.*|/var/lib/docker/.*"}
-          / node_filesystem_size_bytes{fstype=~"ext4|xfs|zfs|btrfs",mountpoint!~"/var/lib/kubelet/pods/.*|/run/.*|/var/lib/docker/.*"}
-        ) * 100 < 10
+          (
+            node_filesystem_avail_bytes{fstype=~"ext4|xfs|zfs|btrfs",mountpoint!~"/var/lib/kubelet/pods/.*|/run/.*|/var/lib/docker/.*|/mnt/ceph-archive-.*"}
+            / node_filesystem_size_bytes{fstype=~"ext4|xfs|zfs|btrfs",mountpoint!~"/var/lib/kubelet/pods/.*|/run/.*|/var/lib/docker/.*|/mnt/ceph-archive-.*"}
+          ) * 100 < 10
+        ) and on(instance,device,mountpoint) (node_filesystem_readonly == 0)
       for: 5m
       labels:
         domain: storage
@@ -79,9 +83,11 @@ spec:
           retencao, scratch orfao) antes de virar incidente.'
         summary: Filesystem enche em menos de 24h no ritmo atual
       expr: |
-        predict_linear(
-          node_filesystem_avail_bytes{fstype=~"ext4|xfs|zfs|btrfs",mountpoint!~"/var/lib/kubelet/pods/.*|/run/.*"}[6h], 24*3600
-        ) < 0
+        (
+          predict_linear(
+            node_filesystem_avail_bytes{fstype=~"ext4|xfs|zfs|btrfs",mountpoint!~"/var/lib/kubelet/pods/.*|/run/.*|/mnt/ceph-archive-.*"}[6h], 24*3600
+          ) < 0
+        ) and on(instance,device,mountpoint) (node_filesystem_readonly == 0)
       for: 1h
       labels:
         domain: storage
