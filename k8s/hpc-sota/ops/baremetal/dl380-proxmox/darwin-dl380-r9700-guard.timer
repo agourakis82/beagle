@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodic DARWIN DL380 Radeon AI PRO R9700 power guard timer
+
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=5m
+OnUnitInactiveSec=5m
+Unit=darwin-dl380-r9700-guard.service
+
+[Install]
+WantedBy=timers.target

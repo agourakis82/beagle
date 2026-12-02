@@ -1,0 +1,10 @@
+[Unit]
+Description=DARWIN DL380 Radeon AI PRO R9700 210W power cap and BACO disable guard
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/r9700-power-guard.sh
+
+[Install]
+WantedBy=multi-user.target

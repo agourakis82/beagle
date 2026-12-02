@@ -87,3 +87,15 @@ While `t560-proxmox` uses the management fallback instead of its fabric NIC,
 apply `../../cilium/dl380-management-fallback.yaml`. It keeps native routing
 for directly reachable workers and tells Cilium not to replace the persistent,
 symmetric management routes for the T560 node and pod CIDR.
+
+## Radeon AI PRO R9700 Power-Cap & BACO Guard
+
+To prevent transient 300W+ compute spikes / BACO wakeups on `0000:88:00.0` from
+tripping DL380 Gen10 PCIe/motherboard power protection (`ACPI S4/S5`), enforce
+`power/control=on` on `0000:86:00.0`, `0000:87:00.0`, `0000:88:00.0`,
+`0000:88:00.1` and clamp `power1_cap` to `210000000` (`210 W`) via:
+
+- `r9700-power-guard.sh` -> `/usr/local/sbin/r9700-power-guard.sh` (exports `darwin_dl380_r9700_guard_healthy` to `/var/lib/node_exporter/textfile/dl380_r9700_guard.prom`)
+- `darwin-dl380-r9700-guard.service` (boot oneshot)
+- `darwin-dl380-r9700-guard.timer` (`OnBootSec=15s`, `OnUnitActiveSec=5m`, `OnUnitInactiveSec=5m`)
+- Install/re-apply idempotently with `./install-r9700-power-guard.sh`.

@@ -560,6 +560,22 @@ data:
                          "if getent passwd sounio >/dev/null 2>&1; then "
                          "  shome=$(getent passwd sounio | cut -d: -f6); suid=$(getent passwd sounio | cut -d: -f3); sgid=$(getent passwd sounio | cut -d: -f4); "
                          "  mkdir -p \"$shome\" && chown \"$suid:$sgid\" \"$shome\" 2>/dev/null || true; "
+                         "fi && "
+                         "if [ -e /dev/kfd ]; then "
+                         "  kfd_gid=$(stat -c '%g' /dev/kfd 2>/dev/null || true); "
+                         "  if [ -n \"$kfd_gid\" ] && [ \"$kfd_gid\" -gt 0 ] 2>/dev/null; then "
+                         "    if getent group render-host >/dev/null 2>&1; then "
+                         "      cur_gid=$(getent group render-host | cut -d: -f3); "
+                         "      if [ \"$cur_gid\" != \"$kfd_gid\" ]; then groupmod -o -g \"$kfd_gid\" render-host 2>/dev/null || true; fi; "
+                         "    else "
+                         "      groupadd -o -g \"$kfd_gid\" render-host 2>/dev/null || true; "
+                         "    fi; "
+                         "    if getent passwd sounio >/dev/null 2>&1; then "
+                         "      usermod -aG render-host sounio 2>/dev/null || true; "
+                         "      if getent group video >/dev/null 2>&1; then usermod -aG video sounio 2>/dev/null || true; fi; "
+                         "      if getent group render >/dev/null 2>&1; then usermod -aG render sounio 2>/dev/null || true; fi; "
+                         "    fi; "
+                         "  fi; "
                          "fi"],
                         timeout=15,
                         input=tp_src,
