@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="/home/devsounio/beagle/k8s"
 HTTP_MANIFEST="${ROOT}/tailscale-operator/sounio-workspace-tailnet-http.yaml"
 SSH_MANIFEST="${ROOT}/tailscale-operator/sounio-workspace-tailnet-ssh.yaml"
-KUBECONFIG_PATH="${KUBECONFIG_PATH:-/etc/kubernetes/admin.conf}"
+KUBECONFIG_PATH="${KUBECONFIG_PATH:-/home/devsounio/.kube/config}"
 HTTP_SERVICE="sounio-workspace-tailnet-http"
 SSH_SERVICE="sounio-workspace-tailnet-ssh"
 PROXYGROUP_NS="tailscale"
@@ -14,17 +14,25 @@ WORKSPACE_STS="sounio-workspace-control"
 TIMEOUT_SECONDS="${TIMEOUT_SECONDS:-60}"
 
 pick_kubectl() {
-  if kubectl --kubeconfig "${KUBECONFIG_PATH}" version --request-timeout=5s >/dev/null 2>&1; then
-    KCTL=(kubectl --kubeconfig "${KUBECONFIG_PATH}")
+  if kubectl config current-context >/dev/null 2>&1; then
+    KCTL=(kubectl)
     return
   fi
 
-  if command -v sudo >/dev/null 2>&1 && sudo -n kubectl --kubeconfig "${KUBECONFIG_PATH}" version --request-timeout=5s >/dev/null 2>&1; then
-    KCTL=(sudo kubectl --kubeconfig "${KUBECONFIG_PATH}")
+  local kc
+  for kc in "${KUBECONFIG_PATH}" /home/devsounio/.kube/config /root/.kube/config /etc/kubernetes/admin.conf; do
+    if [[ -r "${kc}" ]] && kubectl --kubeconfig "${kc}" version --request-timeout=5s >/dev/null 2>&1; then
+      KCTL=(kubectl --kubeconfig "${kc}")
+      return
+    fi
+  done
+
+  if command -v sudo >/dev/null 2>&1 && sudo -n kubectl --kubeconfig=/etc/kubernetes/admin.conf version --request-timeout=5s >/dev/null 2>&1; then
+    KCTL=(sudo -n kubectl --kubeconfig=/etc/kubernetes/admin.conf)
     return
   fi
 
-  echo "FAIL unable to reach Kubernetes API with kubectl or sudo kubectl" >&2
+  echo "FAIL unable to reach Kubernetes API with kubectl or sudo -n kubectl" >&2
   exit 1
 }
 

@@ -1,0 +1,6 @@
+[Unit]
+Description=Export disk ioerr_cnt to node_exporter textfile
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/disk-ioerr-metrics.sh

@@ -249,6 +249,24 @@ check_job_target_health() {
   fi
 }
 
+check_textfile_age() {
+  local prom_ip="$1"
+  local metric="$2"
+  local max_age="$3"
+  local q_url age_val
+  q_url="http://${prom_ip}:9090/api/v1/query?query=time()-${metric}%7Binstance%3D%2210.100.100.2:9100%22%7D"
+  age_val="$(curl -fsS "$q_url" 2>/dev/null | jq -r '.data.result[0].value[1] // empty' || true)"
+  if [[ -z "$age_val" ]]; then
+    fail "Prometheus missing fresh sample for ${metric}"
+    return
+  fi
+  if awk -v a="$age_val" -v m="$max_age" 'BEGIN { exit !(a >= 0 && a < m) }'; then
+    pass "${metric} age=${age_val}s (< ${max_age}s)"
+  else
+    fail "${metric} is stale (age=${age_val}s >= ${max_age}s)"
+  fi
+}
+
 print_firing_alerts() {
   local prom_ip alerts_json firing_count
   prom_ip="$("${KCTL[@]}" -n darwin-platform get svc darwin-observability-prometheus -o jsonpath='{.spec.clusterIP}' 2>/dev/null || true)"
@@ -303,13 +321,17 @@ main() {
   echo
   echo "== Prometheus target health =="
   if query_prometheus_targets; then
+    local prom_ip
+    prom_ip="$("${KCTL[@]}" -n darwin-platform get svc darwin-observability-prometheus -o jsonpath='{.spec.clusterIP}' 2>/dev/null || true)"
     check_job_target_health darwin-dcgm-exporter "$DCGM_MIN_TARGETS"
     check_job_target_health ceph-mgr-prometheus 1
-    if jq -e '.data.result | type=="array"' <<<"$(curl -fsS "http://$("${KCTL[@]}" -n darwin-platform get svc darwin-observability-prometheus -o jsonpath='{.spec.clusterIP}'):9090/api/v1/query?query=darwin_slurmdbd_current_backend_healthy")" >/dev/null 2>&1; then
+    if jq -e '.data.result | type=="array"' <<<"$(curl -fsS "http://${prom_ip}:9090/api/v1/query?query=darwin_slurmdbd_current_backend_healthy")" >/dev/null 2>&1; then
       pass "Prometheus query for darwin_slurmdbd_current_backend_healthy is reachable"
     else
       warn "could not query darwin_slurmdbd_current_backend_healthy from Prometheus"
     fi
+    check_textfile_age "$prom_ip" "darwin_tailscale_route_metrics_last_emit_unixtime" 600
+    check_textfile_age "$prom_ip" "darwin_sounio_abide_runner_metrics_last_emit_unixtime" 900
     print_firing_alerts
   fi
 

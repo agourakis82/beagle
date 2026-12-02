@@ -1,0 +1,423 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: clusterops-archive
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: darwin-etcd-20261120
+  namespace: clusterops-archive
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 30Gi
+  storageClassName: ceph-rbd-private-enc-ssd
+  volumeMode: Filesystem
+  volumeName: pvc-c8b054e8-dce0-4e70-a063-e3a9e6fe9bc0
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: darwin-etcd-offceph
+  namespace: clusterops-archive
+data:
+  offceph-encrypt.sh: |
+    #!/bin/bash
+    set -euo pipefail
+    case "$(findmnt -rn -M /source -o SOURCE)" in /dev/mapper/luks-*) ;; *) exit 1 ;; esac
+    case ",$(findmnt -rn -M /source -o OPTIONS)," in *,ro,*) ;; *) exit 1 ;; esac
+    printf '%s  /opt/age\n' "$AGE_TOOL_SHA256" | sha256sum -c -
+    cd /source/scheduled
+    latest=$(find . -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | tail -1)
+    [[ "$latest" =~ ^[0-9]{8}T[0-9]{6}Z-[0-9a-f-]+$ ]]
+    stamp=${latest%%-*}
+    datetime="${stamp:0:4}-${stamp:4:2}-${stamp:6:2}T${stamp:9:2}:${stamp:11:2}:${stamp:13:2}Z"
+    age_seconds=$(( $(date -u +%s) - $(date -u -d "$datetime" +%s) ))
+    (( age_seconds >= 0 && age_seconds <= 25200 ))
+    cd "$latest"
+    test -f etcd.db && test ! -L etcd.db
+    test -f etcd.db.sha256 && test ! -L etcd.db.sha256
+    read -r expected filename < etcd.db.sha256
+    [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+    test "$filename" = etcd.db
+    printf '%s  etcd.db\n' "$expected" | sha256sum -c -
+    install -m 0755 -d /work/transfer
+    umask 077
+    /opt/age -r "$AGE_PUBLIC_RECIPIENT" -o /work/transfer/etcd.db.age etcd.db
+    printf '%s\n' "$latest" > /work/transfer/snapshot
+    printf '%s  etcd.db\n' "$expected" > /work/transfer/plaintext.sha256
+    (cd /work/transfer && sha256sum etcd.db.age > ciphertext.sha256)
+    chmod 0444 /work/transfer/*
+    echo "ETCD_OFFCEPH_ENCRYPTED snapshot=$latest"
+  offceph-publish.sh: |
+    #!/bin/bash
+    set -euo pipefail
+    umask 077
+    test "$(findmnt -rn -M /out -o FSTYPE)" = xfs
+    case "$(findmnt -rn -M /out -o SOURCE)" in /dev/nvme*) ;; *) exit 1 ;; esac
+    read -r snapshot < /work/transfer/snapshot
+    [[ "$snapshot" =~ ^[0-9]{8}T[0-9]{6}Z-[0-9a-f-]+$ ]]
+    cd /out
+    if [[ -e "$snapshot" ]]; then
+      test -d "$snapshot" && test ! -L "$snapshot"
+      (cd "$snapshot" && cmp plaintext.sha256 /work/transfer/plaintext.sha256 && sha256sum -c ciphertext.sha256)
+      echo "ETCD_OFFCEPH_ALREADY_VERIFIED snapshot=$snapshot"
+      exit 0
+    fi
+    available=$(df -B1 --output=avail . | tail -1)
+    (( available >= 2147483648 ))
+    partial=$(mktemp -d .pending.XXXXXX)
+    for file in etcd.db.age plaintext.sha256 ciphertext.sha256; do
+      install -m 0600 "/work/transfer/$file" "$partial/$file"
+    done
+    (cd "$partial" && sha256sum -c ciphertext.sha256 && sync etcd.db.age plaintext.sha256 ciphertext.sha256 .)
+    mv -T -n -- "$partial" "$snapshot"
+    test ! -e "$partial"
+    sync .
+    echo "ETCD_OFFCEPH_NVME_PUBLISHED snapshot=$snapshot"
+    keep=28
+    mapfile -t old < <(find /out -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex ".*/[0-9]{8}T[0-9]{6}Z-[0-9a-f-]+" -printf "%f\n" | sort | head -n -"$keep")
+    for d in "${old[@]}"; do rm -rf -- "/out/$d"; echo "ETCD_OFFCEPH_PRUNED $d"; done
+  recipient: age1ezhplqpvrguv6wdx59f24rkqxrva6q3n4ftxkhcwdmj72an8hp2st4c02e
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: darwin-etcd-snapshot
+  namespace: clusterops-archive
+spec:
+  concurrencyPolicy: Forbid
+  failedJobsHistoryLimit: 4
+  jobTemplate:
+    metadata: {}
+    spec:
+      activeDeadlineSeconds: 240
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            clusterops-probe: darwin-etcd-schedule
+        spec:
+          automountServiceAccountToken: false
+          containers:
+            - args:
+                - |
+                  umask 077
+                  cd /vault/scheduled
+                  source_dir=".pending-$POD_UID"
+                  destination="$(date -u +%Y%m%dT%H%M%SZ)-$POD_UID"
+                  test -s "$source_dir/etcd.db"
+                  chmod 0600 "$source_dir/etcd.db"
+                  (cd "$source_dir" && sha256sum etcd.db > etcd.db.sha256 && sync etcd.db etcd.db.sha256 .)
+                  test ! -e "$destination"
+                  mv -T "$source_dir" "$destination"
+                  sync .
+                  printf 'ETCD_SCHEDULED_SNAPSHOT_OK path=scheduled/%s bytes=%s\n' "$destination" "$(stat -c %s "$destination/etcd.db")"
+                  cat "$destination/etcd.db.sha256"
+                  keep=28
+                  mapfile -t old < <(find /vault/scheduled -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex ".*/[0-9]{8}T[0-9]{6}Z-[0-9a-f-]+" -printf "%f\n" | sort | head -n -"$keep")
+                  for d in "${old[@]}"; do rm -rf -- "/vault/scheduled/$d"; echo "ETCD_SNAPSHOT_PRUNED $d"; done
+              command:
+                - /bin/bash
+                - -euc
+              env:
+                - name: POD_UID
+                  valueFrom:
+                    fieldRef:
+                      apiVersion: v1
+                      fieldPath: metadata.uid
+              image: 192.168.3.207:5003/slurmd-sounio@sha256:8e9ed8a5fcf6683ec87fc2fbde0402802338e0c785cfcfd0104d52593c2399ca
+              imagePullPolicy: IfNotPresent
+              name: publish
+              resources: {}
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+                runAsUser: 0
+              terminationMessagePath: /dev/termination-log
+              terminationMessagePolicy: File
+              volumeMounts:
+                - mountPath: /vault
+                  name: vault
+          dnsPolicy: ClusterFirst
+          enableServiceLinks: false
+          initContainers:
+            - args:
+                - |
+                  case "$(findmnt -rn -M /vault -o SOURCE)" in
+                    /dev/mapper/luks-*) ;;
+                    *) exit 1 ;;
+                  esac
+                  umask 077
+                  [[ "$POD_UID" =~ ^[a-f0-9-]+$ ]]
+                  available=$(df -B1 --output=avail /vault | tail -1)
+                  if (( available < 2147483648 )); then
+                    printf 'ETCD_SNAPSHOT_LOW_SPACE bytes=%s\n' "$available" >&2
+                    exit 75
+                  fi
+                  mkdir -p -m 0700 /vault/scheduled
+                  mkdir -m 0700 "/vault/scheduled/.pending-$POD_UID"
+                  echo ETCD_ENCRYPTED_DESTINATION_OK
+              command:
+                - /bin/bash
+                - -euc
+              env:
+                - name: POD_UID
+                  valueFrom:
+                    fieldRef:
+                      apiVersion: v1
+                      fieldPath: metadata.uid
+              image: 192.168.3.207:5003/slurmd-sounio@sha256:8e9ed8a5fcf6683ec87fc2fbde0402802338e0c785cfcfd0104d52593c2399ca
+              imagePullPolicy: IfNotPresent
+              name: vault-check
+              resources: {}
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+              terminationMessagePath: /dev/termination-log
+              terminationMessagePolicy: File
+              volumeMounts:
+                - mountPath: /vault
+                  name: vault
+            - command:
+                - /usr/local/bin/etcdctl
+                - --endpoints=https://10.100.100.3:2379
+                - --cacert=/cert/ca.crt
+                - --cert=/cert/client.crt
+                - --key=/cert/client.key
+                - --command-timeout=90s
+                - snapshot
+                - save
+                - /vault/scheduled/.pending-$(POD_UID)/etcd.db
+              env:
+                - name: POD_UID
+                  valueFrom:
+                    fieldRef:
+                      apiVersion: v1
+                      fieldPath: metadata.uid
+              image: registry.k8s.io/etcd:3.6.6-0
+              imagePullPolicy: IfNotPresent
+              name: snapshot
+              resources: {}
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+                runAsUser: 0
+              terminationMessagePath: /dev/termination-log
+              terminationMessagePolicy: File
+              volumeMounts:
+                - mountPath: /vault
+                  name: vault
+                - mountPath: /cert/ca.crt
+                  name: ca
+                  readOnly: true
+                - mountPath: /cert/client.crt
+                  name: cert
+                  readOnly: true
+                - mountPath: /cert/client.key
+                  name: key
+                  readOnly: true
+            - command:
+                - /usr/local/bin/etcdutl
+                - snapshot
+                - status
+                - /vault/scheduled/.pending-$(POD_UID)/etcd.db
+                - -w
+                - json
+              env:
+                - name: POD_UID
+                  valueFrom:
+                    fieldRef:
+                      apiVersion: v1
+                      fieldPath: metadata.uid
+              image: registry.k8s.io/etcd:3.6.6-0
+              imagePullPolicy: IfNotPresent
+              name: status
+              resources: {}
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+                runAsUser: 0
+              terminationMessagePath: /dev/termination-log
+              terminationMessagePolicy: File
+              volumeMounts:
+                - mountPath: /vault
+                  name: vault
+                  readOnly: true
+          nodeSelector:
+            kubernetes.io/hostname: 5860-proxmox
+          restartPolicy: Never
+          schedulerName: default-scheduler
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          terminationGracePeriodSeconds: 30
+          volumes:
+            - name: vault
+              persistentVolumeClaim:
+                claimName: darwin-etcd-20261120
+            - hostPath:
+                path: /etc/kubernetes/pki/etcd/ca.crt
+                type: File
+              name: ca
+            - hostPath:
+                path: /etc/kubernetes/pki/etcd/healthcheck-client.crt
+                type: File
+              name: cert
+            - hostPath:
+                path: /etc/kubernetes/pki/etcd/healthcheck-client.key
+                type: File
+              name: key
+  schedule: 36 */6 * * *
+  startingDeadlineSeconds: 180
+  successfulJobsHistoryLimit: 4
+  suspend: false
+  timeZone: America/Sao_Paulo
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: darwin-etcd-offceph
+  namespace: clusterops-archive
+spec:
+  concurrencyPolicy: Forbid
+  failedJobsHistoryLimit: 4
+  jobTemplate:
+    metadata: {}
+    spec:
+      activeDeadlineSeconds: 300
+      backoffLimit: 0
+      template:
+        metadata:
+          labels:
+            clusterops-probe: darwin-etcd-offceph
+        spec:
+          automountServiceAccountToken: false
+          containers:
+            - command:
+                - /bin/bash
+                - /flow/offceph-publish.sh
+              image: 192.168.3.207:5003/slurmd-sounio@sha256:8e9ed8a5fcf6683ec87fc2fbde0402802338e0c785cfcfd0104d52593c2399ca
+              imagePullPolicy: IfNotPresent
+              name: publish
+              resources:
+                limits:
+                  cpu: "1"
+                  memory: 512Mi
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+                runAsGroup: 1002
+                runAsNonRoot: true
+                runAsUser: 1002
+              terminationMessagePath: /dev/termination-log
+              terminationMessagePolicy: File
+              volumeMounts:
+                - mountPath: /out
+                  name: output
+                - mountPath: /flow
+                  name: flow
+                  readOnly: true
+                - mountPath: /work
+                  name: scratch
+                  readOnly: true
+          dnsPolicy: ClusterFirst
+          enableServiceLinks: false
+          initContainers:
+            - command:
+                - /bin/bash
+                - /flow/offceph-encrypt.sh
+              env:
+                - name: AGE_PUBLIC_RECIPIENT
+                  valueFrom:
+                    configMapKeyRef:
+                      key: recipient
+                      name: darwin-etcd-offceph
+                - name: AGE_TOOL_SHA256
+                  value: 9b870e44a67a3ce1441dbdb11907345af4421b81f9596e6d8fca23b7e6dd49c4
+              image: 192.168.3.207:5003/slurmd-sounio@sha256:8e9ed8a5fcf6683ec87fc2fbde0402802338e0c785cfcfd0104d52593c2399ca
+              imagePullPolicy: IfNotPresent
+              name: encrypt
+              resources:
+                limits:
+                  cpu: "1"
+                  memory: 900Mi
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+                runAsUser: 0
+              terminationMessagePath: /dev/termination-log
+              terminationMessagePolicy: File
+              volumeMounts:
+                - mountPath: /source
+                  name: source
+                  readOnly: true
+                - mountPath: /flow
+                  name: flow
+                  readOnly: true
+                - mountPath: /opt/age
+                  name: age
+                  readOnly: true
+                - mountPath: /work
+                  name: scratch
+          nodeSelector:
+            kubernetes.io/hostname: r740-proxmox
+          restartPolicy: Never
+          schedulerName: default-scheduler
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          terminationGracePeriodSeconds: 30
+          volumes:
+            - name: source
+              persistentVolumeClaim:
+                claimName: darwin-etcd-20261120
+                readOnly: true
+            - hostPath:
+                path: /mnt/hpc-local-nvme/etcd-offline
+                type: Directory
+              name: output
+            - hostPath:
+                path: /mnt/hpc-local-nvme/etcd-offline/.tools/age-1.2.1
+                type: File
+              name: age
+            - configMap:
+                defaultMode: 420
+                name: darwin-etcd-offceph
+              name: flow
+            - emptyDir:
+                medium: Memory
+                sizeLimit: 512Mi
+              name: scratch
+  schedule: 46 */6 * * *
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 4
+  suspend: false
+  timeZone: America/Sao_Paulo

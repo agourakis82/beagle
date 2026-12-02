@@ -71,6 +71,25 @@ else
   warn "route to 10.100.100.2 is missing"
 fi
 
+kctl() {
+  if kubectl config current-context >/dev/null 2>&1; then
+    kubectl "$@"
+    return
+  fi
+  local kc
+  for kc in /home/devsounio/.kube/config /root/.kube/config /etc/kubernetes/admin.conf; do
+    if [[ -r "${kc}" ]] && kubectl --kubeconfig="${kc}" config current-context >/dev/null 2>&1; then
+      kubectl --kubeconfig="${kc}" "$@"
+      return
+    fi
+  done
+  if command -v sudo >/dev/null 2>&1 && sudo -n kubectl --kubeconfig=/etc/kubernetes/admin.conf config current-context >/dev/null 2>&1; then
+    sudo -n kubectl --kubeconfig=/etc/kubernetes/admin.conf "$@"
+    return
+  fi
+  return 1
+}
+
 check_server_line() {
   local file="$1"
   local label="$2"
@@ -103,7 +122,7 @@ else
   warn "/home/devsounio/.kube/config is missing"
 fi
 
-cp_endpoint="$(sudo -n kubectl -n kube-system get configmap kubeadm-config -o go-template='{{index .data "ClusterConfiguration"}}' 2>/dev/null | sed -n 's/^controlPlaneEndpoint: //p' | head -n1)"
+cp_endpoint="$(kctl -n kube-system get configmap kubeadm-config -o go-template='{{index .data "ClusterConfiguration"}}' 2>/dev/null | sed -n 's/^controlPlaneEndpoint: //p' | head -n1 || true)"
 if [[ "${cp_endpoint}" == "k8s-api.darwin.lan:6443" ]]; then
   pass "kubeadm-config controlPlaneEndpoint is k8s-api.darwin.lan:6443"
 else
@@ -111,13 +130,13 @@ else
 fi
 
 section "Kubernetes reachability"
-if sudo -n kubectl --request-timeout=5s get --raw=/readyz >/dev/null 2>&1; then
+if kctl --request-timeout=5s get --raw=/readyz >/dev/null 2>&1; then
   pass "Kubernetes API /readyz responds via current admin path"
 else
   warn "Kubernetes API /readyz did not respond via current admin path"
 fi
 
-not_ready_nodes="$(sudo -n kubectl get nodes --no-headers 2>/dev/null | awk '$2 !~ /^Ready/ {print $1}' | xargs || true)"
+not_ready_nodes="$(kctl get nodes --no-headers 2>/dev/null | awk '$2 !~ /^Ready/ {print $1}' | xargs || true)"
 if [[ -z "${not_ready_nodes}" ]]; then
   pass "all Kubernetes nodes are Ready (including approved hardware-drained Ready,SchedulingDisabled nodes)"
 else

@@ -4,6 +4,8 @@ Description=Refresh Sounio ABIDE runner metrics for node-exporter
 [Timer]
 OnBootSec=2m
 OnUnitActiveSec=2m
+OnUnitInactiveSec=2m
+AccuracySec=15s
 Persistent=true
 
 [Install]

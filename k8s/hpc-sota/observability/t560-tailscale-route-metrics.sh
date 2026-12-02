@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
+
 OUT_DIR="${OUT_DIR:-/var/lib/node_exporter/textfile}"
 OUT_FILE="${OUT_DIR}/tailscale_route.prom"
 PROBE_IP="${PROBE_IP:-192.168.3.228}"
@@ -32,8 +34,13 @@ if [[ "${route_all_value}" -ne 0 || "${overlap_value}" -ne 0 || "${vmbr0_value}"
   healthy_value=0
 fi
 
+now="$(date +%s)"
+
 tmp="$(mktemp "${OUT_FILE}.XXXXXX")"
 cat > "${tmp}" <<EOF
+# HELP darwin_tailscale_route_metrics_last_emit_unixtime Unix timestamp of the last successful Tailscale route metrics emission on t560.
+# TYPE darwin_tailscale_route_metrics_last_emit_unixtime gauge
+darwin_tailscale_route_metrics_last_emit_unixtime ${now}
 # HELP darwin_tailscale_routeall_enabled Whether t560 is accepting Tailscale subnet routes.
 # TYPE darwin_tailscale_routeall_enabled gauge
 darwin_tailscale_routeall_enabled ${route_all_value}

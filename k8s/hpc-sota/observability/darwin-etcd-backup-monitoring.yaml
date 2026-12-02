@@ -23,7 +23,7 @@ spec:
       for: 5m
       labels:
         domain: disaster-recovery
-        notification_tier: clusterops-local
+        notification_tier: real-incident
         severity: warning
     - alert: DarwinEtcdBackupNeverSucceeded
       annotations:
@@ -36,7 +36,7 @@ spec:
       for: 5m
       labels:
         domain: disaster-recovery
-        notification_tier: clusterops-local
+        notification_tier: real-incident
         severity: warning
     - alert: DarwinEtcdBackupSuspended
       annotations:
@@ -48,7 +48,7 @@ spec:
       for: 5m
       labels:
         domain: disaster-recovery
-        notification_tier: clusterops-local
+        notification_tier: real-incident
         severity: warning
     - alert: DarwinEtcdBackupMissing
       annotations:
@@ -60,5 +60,5 @@ spec:
       for: 5m
       labels:
         domain: disaster-recovery
-        notification_tier: clusterops-local
+        notification_tier: real-incident
         severity: warning

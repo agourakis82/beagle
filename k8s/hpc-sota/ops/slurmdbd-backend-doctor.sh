@@ -37,12 +37,31 @@ age_hours() {
   echo $(((now - then) / 3600))
 }
 
+kctl() {
+  if kubectl config current-context >/dev/null 2>&1; then
+    kubectl "$@"
+    return
+  fi
+  local kc
+  for kc in /home/devsounio/.kube/config /root/.kube/config /etc/kubernetes/admin.conf; do
+    if [[ -r "${kc}" ]] && kubectl --kubeconfig="${kc}" config current-context >/dev/null 2>&1; then
+      kubectl --kubeconfig="${kc}" "$@"
+      return
+    fi
+  done
+  if command -v sudo >/dev/null 2>&1 && sudo -n kubectl --kubeconfig=/etc/kubernetes/admin.conf config current-context >/dev/null 2>&1; then
+    sudo -n kubectl --kubeconfig=/etc/kubernetes/admin.conf "$@"
+    return
+  fi
+  echo "slurmdbd-backend-doctor: unable to find a working kubectl context" >&2
+  return 1
+}
+
 login_pod() {
-  sudo -n kubectl -n slurm-pilot get pod -o name |
+  kctl -n slurm-pilot get pod -o name |
     grep 'pod/slurm-pilot-login' | head -n1 | cut -d/ -f2
 }
 
-require_cmd sudo
 require_cmd systemctl
 require_cmd kubectl
 require_cmd grep
@@ -106,7 +125,7 @@ else
 fi
 
 section "SlurmDBD live config"
-storage_lines="$(sudo -n kubectl -n slurm-pilot exec slurm-pilot-accounting-0 -- bash -lc 'grep -n "StorageType\\|StorageHost\\|StoragePort\\|StorageLoc\\|StorageUser" /etc/slurm/slurmdbd.conf' 2>/dev/null || true)"
+storage_lines="$(kctl -n slurm-pilot exec slurm-pilot-accounting-0 -- bash -lc 'grep -n "StorageType\\|StorageHost\\|StoragePort\\|StorageLoc\\|StorageUser" /etc/slurm/slurmdbd.conf' 2>/dev/null || true)"
 echo "${storage_lines:-<no output>}"
 if [[ "${storage_lines}" == *"StorageType=accounting_storage/mysql"* && "${storage_lines}" == *"StorageHost=slurmdbd-mariadb-ext.darwin.lan"* ]]; then
   pass "slurmdbd is pointed at the externalized MariaDB candidate via slurmdbd-mariadb-ext.darwin.lan:3306"
@@ -119,8 +138,8 @@ else
 fi
 
 section "External candidate state"
-ext_status="$(sudo -n kubectl -n slurm-pilot get pod slurm-pilot-mariadb-ext-0 -o jsonpath='{.status.phase}' 2>/dev/null || true)"
-ext_ready="$(sudo -n kubectl -n slurm-pilot get pod slurm-pilot-mariadb-ext-0 -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null || true)"
+ext_status="$(kctl -n slurm-pilot get pod slurm-pilot-mariadb-ext-0 -o jsonpath='{.status.phase}' 2>/dev/null || true)"
+ext_ready="$(kctl -n slurm-pilot get pod slurm-pilot-mariadb-ext-0 -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null || true)"
 if [[ "${ext_status}" == "Running" && "${ext_ready}" == "true" ]]; then
   pass "external MariaDB candidate pod is Running and Ready"
 else
@@ -134,14 +153,14 @@ if [[ -z "${login}" ]]; then
 else
   pass "using login pod ${login} for end-to-end accounting checks"
 
-  cluster_output="$(sudo -n kubectl -n slurm-pilot exec "${login}" -- bash -lc 'sacctmgr -nP list cluster 2>/dev/null | head -n1' || true)"
+  cluster_output="$(kctl -n slurm-pilot exec "${login}" -- bash -lc 'sacctmgr -nP list cluster 2>/dev/null | head -n1' || true)"
   if [[ -n "${cluster_output}" ]]; then
     pass "sacctmgr can read cluster accounting (${cluster_output})"
   else
     warn "sacctmgr did not return cluster accounting data"
   fi
 
-  recent_sacct="$(sudo -n kubectl -n slurm-pilot exec "${login}" -- bash -lc 'sacct -n -P -a -S 2026-04-04T00:00:00 2>/dev/null | tail -n 3' || true)"
+  recent_sacct="$(kctl -n slurm-pilot exec "${login}" -- bash -lc 'sacct -n -P -a -S 2026-04-04T00:00:00 2>/dev/null | tail -n 3' || true)"
   if [[ -n "${recent_sacct}" ]]; then
     pass "sacct can read recent accounting records"
     echo "${recent_sacct}"

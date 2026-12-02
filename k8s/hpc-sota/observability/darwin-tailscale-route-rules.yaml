@@ -67,3 +67,17 @@ spec:
             dashboard: Darwin HPC Control Room
             runbook: /home/devsounio/beagle/k8s/hpc-sota/observability/README.md
             verify: /home/devsounio/beagle/k8s/hpc-sota/observability/verify-darwin-hpc-observability.sh
+        - alert: DarwinT560TailscaleRouteMetricsStale
+          expr: (time() - darwin_tailscale_route_metrics_last_emit_unixtime{instance="10.100.100.2:9100"} > 600) or absent(darwin_tailscale_route_metrics_last_emit_unixtime{instance="10.100.100.2:9100"})
+          for: 5m
+          labels:
+            domain: networking
+            namespace: darwin-platform
+            notification_tier: real-incident
+            severity: warning
+          annotations:
+            summary: t560 Tailscale route metrics emitter is stale
+            description: The host-local Tailscale/management-LAN route metrics textfile on t560 has not refreshed for more than 10 minutes (or has never emitted its timestamp), risking a silent blind spot.
+            dashboard: Darwin HPC Control Room
+            runbook: /home/devsounio/beagle/k8s/hpc-sota/observability/README.md
+            verify: /home/devsounio/beagle/k8s/hpc-sota/observability/verify-darwin-hpc-observability.sh

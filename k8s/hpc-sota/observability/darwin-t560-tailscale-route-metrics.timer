@@ -4,6 +4,9 @@ Description=Refresh Tailscale route health metrics for node exporter
 [Timer]
 OnBootSec=30s
 OnUnitActiveSec=1min
+OnUnitInactiveSec=1min
+OnCalendar=*:*
+AccuracySec=15s
 Persistent=true
 
 [Install]

@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ "${DARWIN_ALLOW_RETIRED_CUTOVER:-0}" != "1" ]]; then
+  echo "RETIRED: pre-control workspace cutover scripts targeting sounio-workspace / sounio-workspace-habitat / zfast-t560 are superseded by StatefulSet/sounio-workspace-control." >&2
+  echo "Use: /home/devsounio/beagle/k8s/hpc-sota/ops/sounio-workspace-contract-doctor.sh" >&2
+  echo "(Set DARWIN_ALLOW_RETIRED_CUTOVER=1 only for historical inspection.)" >&2
+  exit 2
+fi
+
 if kubectl --kubeconfig /etc/kubernetes/admin.conf get ns >/dev/null 2>&1; then
   k() { kubectl --kubeconfig /etc/kubernetes/admin.conf "$@"; }
 elif sudo kubectl --kubeconfig /etc/kubernetes/admin.conf get ns >/dev/null 2>&1; then

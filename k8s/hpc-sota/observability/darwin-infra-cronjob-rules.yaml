@@ -42,7 +42,7 @@ spec:
           expr: |
             label_replace(
               max by (namespace, job_name) (
-                kube_job_status_failed{namespace=~"slurm-pilot|beagle|beagle-memory-lab|etcd-backup|ceph-snapshots", reason="BackoffLimitExceeded"} > 0
+                kube_job_status_failed{namespace=~"slurm-pilot|beagle|beagle-memory-lab|etcd-backup|ceph-snapshots|clusterops-archive", reason="BackoffLimitExceeded"} > 0
               )
               and on (namespace, job_name)
               (max by (namespace, job_name) (kube_job_status_start_time) > (time() - 3600)),
@@ -68,7 +68,7 @@ spec:
             label_replace(
               (
                 time() - max by (namespace, cronjob) (
-                  kube_cronjob_status_last_successful_time{namespace=~"slurm-pilot|beagle|beagle-memory-lab", cronjob=~"clusterops-health-watch|sounio-lanes-ensure|sounio-loomd-ensure|companion-health|memory-pg-drift-check|memory-pg-capture-health|physiome-space-weather|schumann-extract|sounio-workspace-governance|beagle-memory-reindex|evicted-cleanup"}
+                  kube_cronjob_status_last_successful_time{namespace=~"slurm-pilot|beagle|beagle-memory-lab", cronjob=~"clusterops-health-watch|sounio-lanes-ensure|sounio-loomd-ensure|beagle-direct-db-health|memory-pg-embed-health|memory-pg-fleet-health|memory-pg-graph-health|companion-health|memory-pg-drift-check|memory-pg-capture-health|physiome-space-weather|schumann-extract|sounio-workspace-governance|beagle-memory-reindex|evicted-cleanup"}
                 ) > 3600
               )
               and on (namespace, cronjob)
@@ -94,7 +94,7 @@ spec:
             label_replace(
               (
                 time() - max by (namespace, cronjob) (
-                  kube_cronjob_status_last_successful_time{namespace="beagle", cronjob=~"memory-pg-backup|memory-pg-promote|darwin-alert-path-guard"}
+                  kube_cronjob_status_last_successful_time{namespace="beagle", cronjob=~"memory-pg-backup|memory-pg-promote|memory-pg-judge-agreement|memory-pg-physio-join|darwin-alert-path-guard"}
                 ) > 28800
               )
               and on (namespace, cronjob)

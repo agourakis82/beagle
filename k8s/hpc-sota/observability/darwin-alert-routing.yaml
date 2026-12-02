@@ -40,13 +40,13 @@ spec:
     groupInterval: 5m
     repeatInterval: 6h
     routes:
-      # O Watchdog existe para provar que o pipeline está vivo — quem observa isso é o
-      # DarwinAlertmanagerDown, não ele. Encaminhá-lo seria ruído perpétuo.
+      # Watchdog e MonitoramentoVivo existem apenas para provar que o pipeline esta vivo;
+      # quem vigia silencio e o watchdog externo/DarwinAlertmanagerDown. Encaminha-los seria ruido perpetuo.
       - receiver: darwin-null
         matchers:
           - name: alertname
-            matchType: "="
-            value: Watchdog
+            matchType: "=~"
+            value: "Watchdog|MonitoramentoVivo"
       - receiver: darwin-real-incident
         matchers:
           - name: notification_tier

@@ -4,6 +4,8 @@ Description=Refresh SlurmDBD host-local backend metrics for node exporter
 [Timer]
 OnBootSec=45s
 OnUnitActiveSec=2min
+OnUnitInactiveSec=2min
+AccuracySec=15s
 Persistent=true
 
 [Install]
