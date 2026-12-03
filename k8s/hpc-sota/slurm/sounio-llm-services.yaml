@@ -1,0 +1,18 @@
+# Versioned capture of the sovereign R9700 Qwen38-27B Service in slurm-pilot.
+apiVersion: v1
+kind: Service
+metadata:
+  name: sounio-llm-qwen38-radeon
+  namespace: slurm-pilot
+  labels:
+    app.kubernetes.io/part-of: sounio-llm
+spec:
+  ports:
+    - name: http
+      port: 8000
+      protocol: TCP
+      targetPort: 8000
+  selector:
+    nodeset.slinky.slurm.net/pod-hostname: dl380-dl380-proxmox
+  sessionAffinity: None
+  type: ClusterIP

@@ -54,6 +54,15 @@ spec:
       # aqui foi REMOVIDA depois de o companion-health passar rodando no dl380.
       # Se um pod voltar a falhar em rede, verifique primeiro:
       #     sysctl -n net.ipv4.conf.all.rp_filter    # tem que ser 0
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values:
+                      - dl380-proxmox
       tolerations:
         - effect: NoSchedule
           key: sounio.dev/compute
@@ -66,6 +75,11 @@ spec:
         - effect: NoSchedule
           key: node-role.kubernetes.io/control-plane
           operator: Exists
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - name: socket-guard
+          configMap:
+            name: memory-pg-socket-guard
       containers:
         - name: embed-worker
           image: 192.168.3.207:5003/memory-pg-embed-worker:v2
@@ -79,7 +93,25 @@ spec:
                   key: DATABASE_URL
             # Sovereign bge-m3 embedder — same endpoint beagle-memory-engine uses.
             - name: BEAGLE_TEI_EMBED_URL
-              value: http://192.168.3.43:8080/embed
+              value: http://tei.tei-embeddings.svc.cluster.local:8080/embed
+            - name: EMBED_TEI_RATE
+              value: "40"
+            - name: EMBED_TEI_BATCH
+              value: "128"
+            - name: EMBED_BATCH
+              value: "128"
+            - name: MEMORY_PG_RERANK_URL
+              value: http://memory-pg-reranker.beagle.svc.cluster.local
+            - name: NODE_OPTIONS
+              value: "--require /etc/memory-pg-guard/keepalive.cjs"
+            - name: PGCONNECT_TIMEOUT
+              value: "10"
+            - name: PGOPTIONS
+              value: "-c statement_timeout=120000 -c idle_in_transaction_session_timeout=180000 -c tcp_keepalives_idle=30 -c tcp_keepalives_interval=10 -c tcp_keepalives_count=3"
+          volumeMounts:
+            - name: socket-guard
+              mountPath: /etc/memory-pg-guard
+              readOnly: true
           securityContext:
             seccompProfile:
               type: Unconfined

@@ -51,4 +51,5 @@ run_target '
   [[ "${cap}" == "210000000" ]]
   [[ "${timer_enabled}" == "enabled" ]]
   grep -qE "^darwin_dl380_r9700_guard_healthy\{.*\} 1$" /var/lib/node_exporter/textfile/dl380_r9700_guard.prom
+  grep -qE "^darwin_dl380_r9700_guard_last_emit_unixtime\{.*\} [0-9]+$" /var/lib/node_exporter/textfile/dl380_r9700_guard.prom
 '

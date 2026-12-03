@@ -1,0 +1,44 @@
+# TCP keepalive socket guard + optional LLM completion bounds injected via
+# NODE_OPTIONS=--require so node-postgres sockets detect dropped NAT/conntrack flows
+# and Qwen3 thinking models do not enter unbounded greedy <think> loops at temp=0.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: memory-pg-socket-guard
+  namespace: beagle
+  labels:
+    app: memory-pg
+    component: socket-guard
+data:
+  keepalive.cjs: |
+    'use strict';
+    const net = require('node:net');
+    const origConnect = net.Socket.prototype.connect;
+    net.Socket.prototype.connect = function (...args) {
+      const sock = origConnect.apply(this, args);
+      try {
+        sock.setKeepAlive(true, 30000);
+      } catch {}
+      return sock;
+    };
+    if (typeof globalThis.fetch === 'function') {
+      const origFetch = globalThis.fetch;
+      globalThis.fetch = function (input, init) {
+        try {
+          const url = typeof input === 'string' ? input : (input && input.url) || '';
+          if (init && init.method === 'POST' && typeof init.body === 'string' && url.endsWith('/v1/chat/completions')) {
+            const maxTok = Number(process.env.GRAPH_LLM_MAX_TOKENS || 0);
+            const noThink = process.env.GRAPH_LLM_DISABLE_THINKING === '1';
+            if (maxTok > 0 || noThink) {
+              const parsed = JSON.parse(init.body);
+              if (maxTok > 0 && parsed.max_tokens == null) parsed.max_tokens = maxTok;
+              if (noThink && parsed.chat_template_kwargs == null) {
+                parsed.chat_template_kwargs = { enable_thinking: false };
+              }
+              init = Object.assign({}, init, { body: JSON.stringify(parsed) });
+            }
+          }
+        } catch {}
+        return origFetch.call(this, input, init);
+      };
+    }

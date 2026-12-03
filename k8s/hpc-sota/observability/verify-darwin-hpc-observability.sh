@@ -253,8 +253,9 @@ check_textfile_age() {
   local prom_ip="$1"
   local metric="$2"
   local max_age="$3"
+  local instance="${4:-10.100.100.2:9100}"
   local q_url age_val
-  q_url="http://${prom_ip}:9090/api/v1/query?query=time()-${metric}%7Binstance%3D%2210.100.100.2:9100%22%7D"
+  q_url="http://${prom_ip}:9090/api/v1/query?query=time()-${metric}%7Binstance%3D%22${instance}%22%7D"
   age_val="$(curl -fsS "$q_url" 2>/dev/null | jq -r '.data.result[0].value[1] // empty' || true)"
   if [[ -z "$age_val" ]]; then
     fail "Prometheus missing fresh sample for ${metric}"
@@ -264,6 +265,25 @@ check_textfile_age() {
     pass "${metric} age=${age_val}s (< ${max_age}s)"
   else
     fail "${metric} is stale (age=${age_val}s >= ${max_age}s)"
+  fi
+}
+
+check_metric_eq() {
+  local prom_ip="$1"
+  local metric="$2"
+  local expected="$3"
+  local instance="$4"
+  local q_url val
+  q_url="http://${prom_ip}:9090/api/v1/query?query=${metric}%7Binstance%3D%22${instance}%22%7D"
+  val="$(curl -fsS "$q_url" 2>/dev/null | jq -r '.data.result[0].value[1] // empty' || true)"
+  if [[ -z "$val" ]]; then
+    fail "Prometheus missing sample for ${metric}{instance=\"${instance}\"}"
+    return
+  fi
+  if awk -v v="$val" -v e="$expected" 'BEGIN { exit !(v == e) }'; then
+    pass "${metric}{instance=\"${instance}\"} == ${expected}"
+  else
+    fail "${metric}{instance=\"${instance}\"} is ${val} (expected ${expected})"
   fi
 }
 
@@ -298,6 +318,7 @@ main() {
   check_object prometheusrule darwin-platform darwin-sounio-slurm-ops-rules
   check_object prometheusrule darwin-platform darwin-tailscale-route-rules
   check_object prometheusrule darwin-platform darwin-slurmdbd-backend-rules
+  check_object prometheusrule darwin-platform darwin-sounio-hardware-health-rules
   check_object alertmanagerconfig darwin-platform darwin-alert-routing
   check_deployment_ready darwin-platform darwin-alert-sink
   check_rules_captured
@@ -332,6 +353,8 @@ main() {
     fi
     check_textfile_age "$prom_ip" "darwin_tailscale_route_metrics_last_emit_unixtime" 600
     check_textfile_age "$prom_ip" "darwin_sounio_abide_runner_metrics_last_emit_unixtime" 900
+    check_textfile_age "$prom_ip" "darwin_dl380_r9700_guard_last_emit_unixtime" 600 "10.100.100.5:9100"
+    check_metric_eq "$prom_ip" "darwin_dl380_r9700_guard_healthy" 1 "10.100.100.5:9100"
     print_firing_alerts
   fi
 

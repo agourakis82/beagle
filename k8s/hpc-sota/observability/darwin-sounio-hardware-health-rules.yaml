@@ -96,3 +96,17 @@ spec:
       for: 15m
       labels:
         severity: warning
+    - alert: DarwinDl380R9700GuardUnhealthy
+      annotations:
+        summary: 'DL380 R9700 power/BACO guard unhealthy or cap > 210W (value={{ $value }})'
+      expr: (darwin_dl380_r9700_guard_healthy < 1) or (darwin_dl380_r9700_power_cap_microwatts > 210000000)
+      for: 5m
+      labels:
+        severity: critical
+    - alert: DarwinDl380R9700GuardMetricsStale
+      annotations:
+        summary: 'DL380 R9700 guard textfile metrics stale (>900s) or absent on dl380-proxmox'
+      expr: ((time() - darwin_dl380_r9700_guard_last_emit_unixtime{node="dl380-proxmox"}) > 900) or absent(darwin_dl380_r9700_guard_last_emit_unixtime{node="dl380-proxmox"})
+      for: 10m
+      labels:
+        severity: warning

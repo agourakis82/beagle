@@ -31,11 +31,16 @@ spec:
         severity: critical
     - alert: CephHealthWarn
       annotations:
-        description: Ceph health has been above HEALTH_OK for at least 15 minutes due to a check other than BLUESTORE_SLOW_OP_ALERT alone (osd.0/osd.1 XG7000 slow-op latch accepted 2026-10-24; sustained
-          slow ops covered by CephSlowOpsSustained).
+        description: Ceph health has been above HEALTH_OK for at least 15 minutes due to an operational check other than BLUESTORE_SLOW_OP_ALERT or pending Squid 19.2.7 AUTH_INSECURE_* key-rotation advisories alone (sustained slow ops covered by CephSlowOpsSustained; AUTH_INSECURE_* tracked as Layer-2 cephx rotation in cluster-ops STATE.md).
         summary: Ceph health is warning or worse
-      expr: "(max(ceph_health_status) > 0)\nunless on()\n(\n  (max(ceph_health_detail{name!=\"BLUESTORE_SLOW_OP_ALERT\"}) == 0)\n  and on()\n  (max(ceph_health_detail{name=\"BLUESTORE_SLOW_OP_ALERT\"})\
-        \ > 0)\n)\n"
+      expr: |
+        (max(ceph_health_status) > 0)
+        unless on()
+        (
+          (max(ceph_health_detail{name!~"BLUESTORE_SLOW_OP_ALERT|AUTH_INSECURE_.*"}) == 0)
+          and on()
+          (max(ceph_health_detail{name=~"BLUESTORE_SLOW_OP_ALERT|AUTH_INSECURE_.*"}) > 0)
+        )
       for: 15m
       labels:
         domain: storage

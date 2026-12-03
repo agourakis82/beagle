@@ -26,15 +26,18 @@ spec:
     metadata:
       labels: { app: memory-pg-graph-worker-voz }
     spec:
-      # O roteador só é alcançável de dentro do cluster, e o t560 é o nó que o enxerga.
-      nodeSelector:
-        kubernetes.io/hostname: t560-proxmox
       tolerations:
         - { key: sounio.dev/pool, operator: Equal, value: gpu-batch, effect: NoSchedule }
         - { key: sounio.dev/compute, operator: Equal, value: heavy, effect: NoSchedule }
+      terminationGracePeriodSeconds: 1260
+      volumes:
+        - name: socket-guard
+          configMap:
+            name: memory-pg-socket-guard
       containers:
         - name: graph-worker
-          image: 192.168.3.207:5003/memory-pg-embed-worker:p28-niveis-52662523
+          image: 192.168.3.207:5003/clusterops-memory-voice-full-input@sha256:e8ecf18e638888080a1c1a2ae04936d9b34bdd2f612d84a54504901209a71ec4
+          imagePullPolicy: IfNotPresent
           command: ["node", "bin/graph-worker.mjs"]
           securityContext:
             seccompProfile: { type: Unconfined }
@@ -42,21 +45,35 @@ spec:
             - name: GRAPH_TIER
               value: "voice"
             - name: GRAPH_MODEL
-              value: "r1-distill-70b"
+              value: "qwen38-27b"
             - name: GRAPH_LLM_URL
-              value: "http://router.llm-router.svc.cluster.local:4000"
+              value: "http://sounio-llm-qwen38-radeon.slurm-pilot.svc.cluster.local:8000"
             # ~150 s por chamada em condições normais; 10 min dá folga para fila interna do
             # llama.cpp sem mascarar um modelo realmente fora do ar.
             - name: GRAPH_LLM_TIMEOUT_MS
               value: "600000"
             - name: GRAPH_BATCH
-              value: "2"
+              value: "1"
+            - name: GRAPH_LLM_MAX_TOKENS
+              value: "4096"
+            - name: GRAPH_LLM_DISABLE_THINKING
+              value: "1"
             # Copiados do worker de volume que já roda — nome errado aqui faria este subir
             # mudo, drenando a faixa da fala dele sem gravar nada.
             - name: MEMORY_PG_DSN
               valueFrom: { secretKeyRef: { name: memory-pg, key: DATABASE_URL } }
             - name: BEAGLE_TEI_EMBED_URL
-              value: "http://beagle-sovereign-embeddings.beagle.svc.cluster.local:80/embed"
+              value: "http://beagle-embed-gpu.beagle.svc.cluster.local/embed"
+            - name: NODE_OPTIONS
+              value: "--require /etc/memory-pg-guard/keepalive.cjs"
+            - name: PGCONNECT_TIMEOUT
+              value: "10"
+            - name: PGOPTIONS
+              value: "-c statement_timeout=120000 -c idle_in_transaction_session_timeout=180000 -c tcp_keepalives_idle=30 -c tcp_keepalives_interval=10 -c tcp_keepalives_count=3"
+          volumeMounts:
+            - name: socket-guard
+              mountPath: /etc/memory-pg-guard
+              readOnly: true
           resources:
             requests: { cpu: 100m, memory: 256Mi }
             limits: { cpu: 1, memory: 1Gi }

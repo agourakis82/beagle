@@ -10,6 +10,6 @@ metadata:
   labels:
     app: memory-pg
 data:
-  MEMORY_PG_HOST: "192.168.3.24"
+  MEMORY_PG_HOST: "10.100.100.59"
   MEMORY_PG_PORT: "5433"
   MEMORY_PG_BACKEND: "dgx-spark-docker-paradedb-pg16"

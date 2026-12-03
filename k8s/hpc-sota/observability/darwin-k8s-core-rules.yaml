@@ -64,13 +64,21 @@ spec:
         severity: warning
     - alert: KubeDaemonSetMisScheduled
       annotations:
-        description: '{{ $value }} pods are running where they are not supposed to
-          run.'
+        description: '{{ $value }} pods are running where they are not supposed to run (excluding the 2 Pireus-fenced Spark-pair pods on csi-rbdplugin and nvidia-network-operator-node-feature-discovery-worker).'
         runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubedaemonsetmisscheduled
-        summary: DaemonSet {{ $labels.namespace }}/{{ $labels.daemonset }} has misscheduled
-          pods
-      expr: max by(namespace,daemonset)(kube_daemonset_status_number_misscheduled)
-        > 0
+        summary: DaemonSet {{ $labels.namespace }}/{{ $labels.daemonset }} has misscheduled pods
+      expr: |
+        (
+          max by(namespace,daemonset)(kube_daemonset_status_number_misscheduled{daemonset!~"csi-rbdplugin|nvidia-network-operator-node-feature-discovery-worker"}) > 0
+        )
+        or
+        (
+          max by(namespace,daemonset)(kube_daemonset_status_number_misscheduled{namespace="ceph-csi-rbd",daemonset="csi-rbdplugin"}) > 2
+        )
+        or
+        (
+          max by(namespace,daemonset)(kube_daemonset_status_number_misscheduled{namespace="nvidia-network-operator",daemonset="nvidia-network-operator-node-feature-discovery-worker"}) > 2
+        )
       for: 15m
       labels:
         severity: warning

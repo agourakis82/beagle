@@ -1,0 +1,83 @@
+# Bulk graph worker for smaller records (<=18000 chars) served by qwen2.5-14b-a5000.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: memory-pg-graph-worker-pequenos
+  namespace: beagle
+  labels:
+    app: memory-pg
+    component: graph-worker-pequenos
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: memory-pg
+      component: graph-worker-pequenos
+  template:
+    metadata:
+      labels:
+        app: memory-pg
+        component: graph-worker-pequenos
+    spec:
+      tolerations:
+        - effect: NoSchedule
+          key: sounio.dev/compute
+          operator: Equal
+          value: heavy
+        - effect: NoSchedule
+          key: sounio.dev/pool
+          operator: Equal
+          value: gpu-batch
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+      securityContext:
+        seccompProfile:
+          type: Unconfined
+      terminationGracePeriodSeconds: 660
+      volumes:
+        - name: socket-guard
+          configMap:
+            name: memory-pg-socket-guard
+      containers:
+        - name: graph-worker
+          image: 192.168.3.207:5003/clusterops-memory-graph-full-input@sha256:5db804f6df225c05cc5f434c38a7ee3840ea433926b3826f9f622519b62b8fa3
+          imagePullPolicy: IfNotPresent
+          command: ["node", "bin/graph-worker.mjs"]
+          env:
+            - name: MEMORY_PG_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: memory-pg
+                  key: DATABASE_URL
+            - name: GRAPH_LLM_URL
+              value: http://llamacpp-a5000.beagle.svc.cluster.local:8000
+            - name: GRAPH_MODEL
+              value: qwen2.5-14b-a5000
+            - name: BEAGLE_TEI_EMBED_URL
+              value: http://beagle-embed-gpu.beagle.svc.cluster.local/embed
+            - name: GRAPH_BATCH
+              value: "2"
+            - name: GRAPH_LLM_TIMEOUT_MS
+              value: "300000"
+            - name: GRAPH_TIER
+              value: bulk
+            - name: GRAPH_MAX_CHARS
+              value: "18000"
+            - name: NODE_OPTIONS
+              value: "--require /etc/memory-pg-guard/keepalive.cjs"
+            - name: PGCONNECT_TIMEOUT
+              value: "10"
+            - name: PGOPTIONS
+              value: "-c statement_timeout=120000 -c idle_in_transaction_session_timeout=180000 -c tcp_keepalives_idle=30 -c tcp_keepalives_interval=10 -c tcp_keepalives_count=3"
+          volumeMounts:
+            - name: socket-guard
+              mountPath: /etc/memory-pg-guard
+              readOnly: true
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi

@@ -89,6 +89,7 @@ if [[ "${gpu_present}" -eq 1 && "${gpu_ctrl}" == "on" && "${gpu_rt_status}" == "
   healthy=1
 fi
 
+now_ts="$(date +%s)"
 mkdir -p "${PROM_DIR}"
 tmp_prom="${PROM_FILE}.tmp.$$"
 cat > "${tmp_prom}" <<EOF
@@ -101,6 +102,9 @@ darwin_dl380_r9700_power_cap_microwatts{bdf="${GPU_BDF}"} ${cap_uw}
 # HELP darwin_dl380_r9700_power_average_microwatts Observed AMD R9700 power average in microwatts.
 # TYPE darwin_dl380_r9700_power_average_microwatts gauge
 darwin_dl380_r9700_power_average_microwatts{bdf="${GPU_BDF}"} ${avg_uw}
+# HELP darwin_dl380_r9700_guard_last_emit_unixtime Unix timestamp when DL380 R9700 power/BACO guard metrics were last emitted.
+# TYPE darwin_dl380_r9700_guard_last_emit_unixtime gauge
+darwin_dl380_r9700_guard_last_emit_unixtime{bdf="${GPU_BDF}"} ${now_ts}
 EOF
 mv -f "${tmp_prom}" "${PROM_FILE}"
 
