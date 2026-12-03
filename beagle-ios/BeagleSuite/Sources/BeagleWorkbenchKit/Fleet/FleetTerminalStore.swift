@@ -20,15 +20,11 @@ public final class FleetTerminalStore {
     public init(endpoint: FleetEndpoint = FleetEndpoint()) {
         self.endpoint = endpoint
         let saved = UserDefaults.standard.string(forKey: Self.lastAgentKey)
-        // `hasTerminal`, não `isKnownAgent`: o allowlist de AÇÃO inclui lanes do loomd, que não
-        // têm sessão tmux. Restaurar uma delas como agente ativo abriria a aba Terminais direto
-        // num PTY que só pode falhar.
         self.activeAgent = (saved.flatMap { FleetEndpoint.hasTerminal($0) ? $0 : nil })
             ?? (FleetEndpoint.terminalAgents.first ?? "claude-1")
     }
 
-    /// O roster desta aba é o de TERMINAIS. Uma lane servida por protocolo (loomd) não entra:
-    /// ela não tem pty do outro lado.
+    /// Roster of tmux-backed terminal lanes.
     public var agents: [String] { FleetEndpoint.terminalAgents }
 
     /// Returns the (lazily created, kept-alive) client for an agent and marks it opened.
@@ -49,8 +45,8 @@ public final class FleetTerminalStore {
     public func open(_ agent: String) {
         guard FleetEndpoint.hasTerminal(agent) else { return }
         let c = client(for: agent)
-        seen[agent] = c.activity        // opening = caught up (clears unread)
-        sinosVistos[agent] = c.bellCount // e reconhece o chamado: você foi ver
+        seen[agent] = c.activity
+        acknowledgedBells[agent] = c.bellCount
         activeAgent = agent
     }
 
@@ -77,29 +73,26 @@ public final class FleetTerminalStore {
     /// Whether a terminal bell fired for this lane since it was last viewed.
     public func hasPendingBell(for agent: String) -> Bool {
         guard let c = clients[agent] else { return false }
-        return c.bellCount > (sinosVistos[agent] ?? 0)
+        return c.bellCount > (acknowledgedBells[agent] ?? 0)
     }
-    private var sinosVistos: [String: Int] = [:]
+    private var acknowledgedBells: [String: Int] = [:]
 
     public func hasUnread(_ agent: String) -> Bool {
         guard agent != activeAgent, let c = clients[agent] else { return false }
         return c.activity > (seen[agent] ?? 0)
     }
 
-    /// Let a lane go: close its socket and forget it. Without this, `opened` only ever grew —
-    /// walking the roster once left one live WebSocket per lane, each holding a real `tmux
-    /// attach` on the workspace pod. Detaching also lets the broker dematerialize the attach,
-    /// which is what stops a lane's pane from being sized by a window nobody is looking at.
+    /// Closes a lane's socket and removes its client so `tmux attach` can dematerialize on the pod.
     public func close(_ agent: String) {
         guard let c = clients.removeValue(forKey: agent) else { return }
         c.disconnect()
         opened.removeAll { $0 == agent }
         seen[agent] = nil
-        sinosVistos[agent] = nil
+        acknowledgedBells[agent] = nil
         if activeAgent == agent, let next = opened.first { activeAgent = next }
     }
 
-    /// Close everything except the lane in front of him. Cheap insurance for a long session.
+    /// Close everything except the active lane.
     public func closeAllExceptActive() {
         for agent in opened where agent != activeAgent { close(agent) }
     }

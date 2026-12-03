@@ -176,7 +176,7 @@ public struct CompanionLiveVoiceSessionState: Codable, Hashable, Sendable {
     public mutating func onAssistantSpeaking(_ text: String) {
         guard isActive, phase != .paused, phase != .ended else { return }
         self.phase = .speaking
-        let clean = CompanionVoice.prepararTextoParaFala(text)
+        let clean = CompanionVoice.sanitizeTextForSpeech(text)
         let source = clean.isEmpty ? text.trimmingCharacters(in: .whitespacesAndNewlines) : clean
         self.liveLine = source.isEmpty
             ? CompanionLiveVoicePhase.speaking.defaultLinePtBR

@@ -24,7 +24,7 @@ extension ConversationStore {
         // O tom vale para ESTE turno. `defer` roda depois de todos os awaits, então
         // o sinal chega às chamadas do cliente e some antes do turno seguinte —
         // senão a próxima mensagem digitada herdaria a fala anterior.
-        defer { sinalDeVozDoTurno = nil }
+        defer { turnVoiceSignal = nil }
 
         // Prepara payload multimodal fora da main thread (redimensiona <=1568px JPEG + OCR/cena Apple Vision).
         // Quando há PDF anexado sem imagem separada, usa a capa renderizada da Página 1 para visão + miniatura.
@@ -54,9 +54,9 @@ extension ConversationStore {
         // Se o usuário escolheu explicitamente "Local Sem Censura", roda direto no modelo local MLX
         // (com grounding completo, fisioma ao vivo, OCR/PDF, links/PubMed/DOI, bula/PCDT e sincronização com a memória do cluster).
         if voiceModel == "local-uncensored" {
-            var pronto = llm.isReady
-            if !pronto { pronto = await llm.restaurarUltimoModelo() }
-            if pronto {
+            var isModelReady = llm.isReady
+            if !isModelReady { isModelReady = await llm.restoreLastModel() }
+            if isModelReady {
                 await sendMessageLocal(text, vision: vision, document: document, webPrefetch: webPrefetch)
                 if NetworkMonitor.shared.isOnline {
                     Task { @MainActor [weak self] in await self?.refreshGroundingIfStale() }
@@ -79,9 +79,9 @@ extension ConversationStore {
             // Sem rede. O engine esquece o modelo a cada abertura do app, então
             // tentar restaurar AQUI é a diferença entre responder e não existir.
             // Só carrega o que já está no aparelho: nunca baixa GB no celular.
-            var pronto = llm.isReady
-            if !pronto { pronto = await llm.restaurarUltimoModelo() }
-            if pronto {
+            var isModelReady = llm.isReady
+            if !isModelReady { isModelReady = await llm.restoreLastModel() }
+            if isModelReady {
                 await sendMessageLocal(text, vision: vision, document: document, webPrefetch: webPrefetch)
             } else {
                 await sendMessageCloud(text, vision: vision, document: document, webPrefetch: webPrefetch)
@@ -130,8 +130,8 @@ extension ConversationStore {
                     publicationScope: publicationScope, discussionProfile: discussionProfile,
                     flowState: flowState, physioPolicy: physioPolicy,
                     hrvMs: physioSummary?.hrvMs,
-            voiceWpm: sinalDeVozDoTurno?.wpm, voicePausa: sinalDeVozDoTurno?.pausa,
-            readiness: physioSummary?.readiness.rawValue,
+                    voiceWpm: turnVoiceSignal?.wpm, voicePauseRatio: turnVoiceSignal?.pauseRatio,
+                    readiness: physioSummary?.readiness.rawValue,
                     sleepHours: physioSummary?.sleepHours,
                     kp: currentSky?.kp, dst: currentSky?.dst,
                     solarWind: currentSky?.solarWindSpeed, bz: currentSky?.bz)
@@ -173,10 +173,9 @@ extension ConversationStore {
         )
         messages.append(userMessage)
         persist(message: userMessage)
-        // Papéis separados: quem ele é vai como SISTEMA, o turno vai como fala.
-        // O texto é o MESMO todo turno, então aplicarInstrucoes vira no-op depois
-        // da primeira vez — a sessao sobrevive e o prefill fica pago.
-        llm.aplicarInstrucoes(instrucoesOffline() + llm.sufixoSemRaciocinio)
+        // Separate roles: identity goes as SYSTEM, the turn goes as user speech.
+        // The text stays stable across turns so applyInstructions becomes a no-op after turn 1.
+        llm.applyInstructions(offlineInstructions() + llm.noThinkingSuffix)
         let prompt = offlineGroundedPrompt(
             text,
             visionDigest: vision?.localDigest,
@@ -222,16 +221,16 @@ extension ConversationStore {
                 if messages[idx].content.isEmpty {
                     // O chão, não a string de erro. "Local model error: ..." já apareceu
                     // na bolha dele, em inglês, com a tipografia da carta.
-                    messages[idx].content = PisoLocal.frase(.modeloLocal)
-                    messages[idx].source = PisoLocal.fonte(.modeloLocal)
+                    messages[idx].content = LocalFloor.fallbackMessage(.localModelFailed)
+                    messages[idx].source = LocalFloor.sourceTag(.localModelFailed)
                 }
             }
         }
 
         if let idx = messages.firstIndex(where: { $0.id == assistantId }) {
             messages[idx].content = stripReasoning(messages[idx].content)
-            // Rede de segurança: se ele devolveu as instruções, não entregue isso.
-            if Self.pareceEco(messages[idx].content, instrucoes: instrucoesOffline()) {
+            // Safety net: if the local model echoed its own instructions, replace with an honest notice.
+            if Self.looksLikePromptEcho(messages[idx].content, instructions: offlineInstructions()) {
                 messages[idx].content =
                     "Me perdi aqui dentro e comecei a repetir as minhas próprias instruções "
                     + "em vez de te responder. Não vou te entregar isso. Me pergunta de novo, "
@@ -264,10 +263,10 @@ extension ConversationStore {
     ) async -> String? {
         var ready = llm.isReady
         if !ready && DirectBrainCredentials.keepLocalLoadedWhenOnline {
-            ready = await llm.restaurarUltimoModelo()
+            ready = await llm.restoreLastModel()
         }
         guard ready else { return nil }
-        llm.aplicarInstrucoes(instrucoesOffline() + llm.sufixoSemRaciocinio)
+        llm.applyInstructions(offlineInstructions() + llm.noThinkingSuffix)
         let prompt = offlineGroundedPrompt(
             text,
             visionDigest: visionDigest,
@@ -284,7 +283,7 @@ extension ConversationStore {
             return nil
         }
         let clean = stripReasoning(draft)
-        if clean.isEmpty || Self.pareceEco(clean, instrucoes: instrucoesOffline()) {
+        if clean.isEmpty || Self.looksLikePromptEcho(clean, instructions: offlineInstructions()) {
             return nil
         }
         return clean

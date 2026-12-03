@@ -250,8 +250,8 @@ extension CockpitClient {
     // MARK: - Mobile Companion & Telemetry Routes
 
     /// Recent sky + ambient + HRV series for the Agora detail screen's trends.
-    public func agoraHistory(hours: Int = 48) async -> Truthful<AgoraHistory> {
-        await fetch(AgoraHistory.self, path: "/api/mobile/v1/agora-history?hours=\(hours)", timeout: 20)
+    public func nowHistory(hours: Int = 48) async -> Truthful<NowHistory> {
+        await fetch(NowHistory.self, path: "/api/mobile/v1/agora-history?hours=\(hours)", timeout: 20)
     }
 
     /// Body × sky × ambient correlations (Spearman + lag scan) proxied through the cockpit.

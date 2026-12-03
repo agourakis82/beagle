@@ -9,11 +9,11 @@
 import Foundation
 
 extension CompanionVoice {
-    // MARK: - Higienização & Fatiamento para Fala Natural
+    // MARK: - Sanitization & Chunking for Natural Speech
 
-    /// Remove o bloco de raciocínio interno acima de `---`, blocos de código extensos e marcações Markdown
-    /// para que a síntese vocal leia apenas a fala humana limpa.
-    nonisolated public static func prepararTextoParaFala(_ raw: String) -> String {
+    /// Strips internal reasoning blocks above `---`, fenced code blocks, and Markdown formatting
+    /// so speech synthesis reads only clean conversational text.
+    nonisolated public static func sanitizeTextForSpeech(_ raw: String) -> String {
         var body = raw
         if let r = body.range(of: "\n---\n") ?? body.range(of: "\n---") {
             let before = body[..<r.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
@@ -25,19 +25,19 @@ extension CompanionVoice {
             }
         }
 
-        // Substitui blocos de código cercados por aviso curto falado
+        // Replace fenced code blocks with a brief spoken notice
         body = body.replacingOccurrences(
             of: "```[\\s\\S]*?```",
             with: " Deixei o trecho de código escrito na mensagem. ",
             options: .regularExpression
         )
-        // Links Markdown [texto](url) -> texto
+        // Markdown links [text](url) -> text
         body = body.replacingOccurrences(
             of: "\\[([^\\]]+)\\]\\([^\\)]+\\)",
             with: "$1",
             options: .regularExpression
         )
-        // Cabeçalhos Markdown, negrito, código inline e divisórias
+        // Markdown headings, bold, inline code, and dividers
         body = body.replacingOccurrences(
             of: "(?m)^\\s*#{1,6}\\s*",
             with: "",
@@ -59,44 +59,44 @@ extension CompanionVoice {
         return body.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Fatia textos longos respeitando parágrafos e frases para síntese fluida em blocos de baixa latência.
-    nonisolated public static func fatiarEmBlocosDeFala(_ texto: String, limite: Int = 2400) -> [String] {
-        let limpo = texto.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !limpo.isEmpty else { return [] }
-        guard limpo.count > limite else { return [limpo] }
+    /// Splits long text along paragraph and sentence boundaries for low-latency speech synthesis.
+    nonisolated public static func chunkTextForSpeech(_ text: String, maxLength: Int = 2400) -> [String] {
+        let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return [] }
+        guard cleaned.count > maxLength else { return [cleaned] }
 
-        var blocos: [String] = []
-        var restante = limpo[...]
+        var chunks: [String] = []
+        var remaining = cleaned[...]
 
-        while !restante.isEmpty {
-            if restante.count <= limite {
-                let final = restante.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !final.isEmpty { blocos.append(final) }
+        while !remaining.isEmpty {
+            if remaining.count <= maxLength {
+                let finalChunk = remaining.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !finalChunk.isEmpty { chunks.append(finalChunk) }
                 break
             }
-            let janelaFim = restante.index(restante.startIndex, offsetBy: limite)
-            let fatia = restante[..<janelaFim]
-            let pontoCorte = fatia.range(of: "\n\n", options: .backwards)?.lowerBound
-                ?? fatia.range(of: "\n", options: .backwards)?.lowerBound
-                ?? fatia.range(of: ". ", options: .backwards)?.upperBound
-                ?? fatia.range(of: "! ", options: .backwards)?.upperBound
-                ?? fatia.range(of: "? ", options: .backwards)?.upperBound
-                ?? fatia.range(of: " ", options: .backwards)?.lowerBound
-                ?? janelaFim
+            let windowEnd = remaining.index(remaining.startIndex, offsetBy: maxLength)
+            let slice = remaining[..<windowEnd]
+            let splitPoint = slice.range(of: "\n\n", options: .backwards)?.lowerBound
+                ?? slice.range(of: "\n", options: .backwards)?.lowerBound
+                ?? slice.range(of: ". ", options: .backwards)?.upperBound
+                ?? slice.range(of: "! ", options: .backwards)?.upperBound
+                ?? slice.range(of: "? ", options: .backwards)?.upperBound
+                ?? slice.range(of: " ", options: .backwards)?.lowerBound
+                ?? windowEnd
 
-            let pedaco = restante[..<pontoCorte].trimmingCharacters(in: .whitespacesAndNewlines)
-            if !pedaco.isEmpty {
-                blocos.append(pedaco)
+            let piece = remaining[..<splitPoint].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !piece.isEmpty {
+                chunks.append(piece)
             }
-            restante = restante[pontoCorte...].drop(while: { $0.isWhitespace || $0.isNewline })
+            remaining = remaining[splitPoint...].drop(while: { $0.isWhitespace || $0.isNewline })
         }
-        return blocos
+        return chunks
     }
 
-    // MARK: - Encapsulamento PCM16LE 24kHz → RIFF/WAVE e Protocolo Realtime GA
+    // MARK: - PCM16LE 24kHz → RIFF/WAVE Encapsulation & GA Realtime Protocol
 
-    /// Encapsula amostras cruas PCM16 little-endian mono (24 kHz padrão OpenAI Realtime/Live) em um contêiner RIFF/WAVE de 44 bytes.
-    nonisolated public static func encapsularPCM16EmWAV(
+    /// Wraps raw PCM16 little-endian mono samples (24 kHz OpenAI Realtime/Live default) in a 44-byte RIFF/WAVE container.
+    nonisolated public static func wrapPCM16InWAV(
         _ pcmData: Data,
         sampleRate: UInt32 = 24_000,
         channels: UInt16 = 1,
@@ -130,7 +130,7 @@ extension CompanionVoice {
         return wav
     }
 
-    /// Monta o evento GA `session.update` para `gpt-realtime-2.1-mini` (sem cabeçalho beta, `output_modalities: ["audio"]`).
+    /// Builds the GA `session.update` event for `gpt-realtime-2.1-mini` (`output_modalities: ["audio"]`).
     nonisolated public static func realtimeSessionUpdatePayload(voice: String, eventId: String = "beagle_tts_cfg") -> [String: Any] {
         let resolvedVoice = normalizedRealtimeTTSVoice(voice)
         return [
@@ -152,8 +152,8 @@ extension CompanionVoice {
         ]
     }
 
-    /// Monta o evento out-of-band `response.create` (`conversation: "none"`) para síntese vocal fiel de `texto` em `pt-BR`.
-    nonisolated public static func realtimeSpeechResponsePayload(texto: String, eventId: String = "beagle_tts_speak") -> [String: Any] {
+    /// Builds the out-of-band `response.create` (`conversation: "none"`) event for verbatim `pt-BR` speech synthesis.
+    nonisolated public static func realtimeSpeechResponsePayload(text: String, eventId: String = "beagle_tts_speak") -> [String: Any] {
         [
             "type": "response.create",
             "event_id": eventId,
@@ -172,7 +172,7 @@ extension CompanionVoice {
                         "content": [
                             [
                                 "type": "input_text",
-                                "text": texto
+                                "text": text
                             ]
                         ]
                     ]
@@ -194,4 +194,3 @@ private extension Data {
         Swift.withUnsafeBytes(of: &le) { append(contentsOf: $0) }
     }
 }
-

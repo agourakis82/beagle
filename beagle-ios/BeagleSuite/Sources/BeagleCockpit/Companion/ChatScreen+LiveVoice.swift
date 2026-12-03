@@ -51,24 +51,24 @@ extension ChatScreen {
             .buttonStyle(.plain)
             .accessibilityLabel(liveVoice.isActive ? "Encerrar sessão de voz contínua" : "Iniciar sessão de voz contínua mãos-livres")
 
-            if voz.estaAtivo && !liveVoice.isActive {
+            if voiceOutput.isActive && !liveVoice.isActive {
                 Button {
                     #if canImport(UIKit)
                     UIImpactFeedbackGenerator(style: .soft).impactOccurred()
                     #endif
-                    voz.parar()
+                    voiceOutput.stop()
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "stop.fill")
                             .font(.system(size: 11, weight: .bold))
-                        Text(voz.buscando ? "voz…" : "parar")
+                        Text(voiceOutput.isFetching ? "voz…" : "parar")
                             .font(BeagleFont.caption2.font.weight(.semibold))
                     }
-                    .foregroundStyle(MessageBubble.marcaAmbar)
+                    .foregroundStyle(MessageBubble.amberAccent)
                     .frame(height: 40)
                     .padding(.horizontal, 12)
                     .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(MessageBubble.marcaAmbar.opacity(0.45), lineWidth: 0.75))
+                    .overlay(Capsule().strokeBorder(MessageBubble.amberAccent.opacity(0.45), lineWidth: 0.75))
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -126,7 +126,7 @@ extension ChatScreen {
         switch phase {
         case .listening: return BeagleTheme.truthObserved
         case .thinking:  return BeagleTheme.truthRemembered
-        case .speaking:  return MessageBubble.marcaAmbar
+        case .speaking:  return MessageBubble.amberAccent
         case .paused:    return BeagleTheme.textSecondary
         case .ended:     return BeagleTheme.textTertiary
         }
@@ -237,20 +237,20 @@ extension ChatScreen {
     func handleStreamingFinished() {
         if liveVoice.isActive {
             guard !usingGPTLiveFullDuplex else { return }
-            turnoVeioDeVoz = false
+            turnStartedByVoice = false
             liveVoiceLoopTask?.cancel()
             liveVoiceLoopTask = Task { @MainActor in
                 guard liveVoice.isActive,
                       liveVoice.phase != .paused,
                       liveVoice.phase != .ended else { return }
 
-                if let ultima = store.messages.last,
-                   ultima.role == .assistant,
-                   !ultima.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if let lastMessage = store.messages.last,
+                   lastMessage.role == .assistant,
+                   !lastMessage.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     liveVoice.voiceLabel = depth.label
-                    liveVoice.onAssistantSpeaking(ultima.content)
+                    liveVoice.onAssistantSpeaking(lastMessage.content)
                     LiveActivityManager.shared.updateVoiceSession(state: liveVoice)
-                    await voz.falar(ultima.content, id: ultima.id.uuidString)
+                    await voiceOutput.speak(lastMessage.content, id: lastMessage.id.uuidString)
                 }
 
                 guard !Task.isCancelled,
@@ -276,19 +276,19 @@ extension ChatScreen {
         }
 
         // Fim do turno avulso: se ele FALOU (modo padrão) ou ativou Mãos-livres ("always"), ouve de volta.
-        let deveFalar = (autoSpeakRaw == CompanionAutoSpeakMode.always.rawValue)
-            || (autoSpeakRaw == CompanionAutoSpeakMode.whenSpoken.rawValue && turnoVeioDeVoz)
-        turnoVeioDeVoz = false
-        guard deveFalar,
-              let ultima = store.messages.last,
-              ultima.role == .assistant,
-              !ultima.content.isEmpty else { return }
-        Task { await voz.falar(ultima.content, id: ultima.id.uuidString) }
+        let shouldSpeak = (autoSpeakRaw == CompanionAutoSpeakMode.always.rawValue)
+            || (autoSpeakRaw == CompanionAutoSpeakMode.whenSpoken.rawValue && turnStartedByVoice)
+        turnStartedByVoice = false
+        guard shouldSpeak,
+              let lastMessage = store.messages.last,
+              lastMessage.role == .assistant,
+              !lastMessage.content.isEmpty else { return }
+        Task { await voiceOutput.speak(lastMessage.content, id: lastMessage.id.uuidString) }
     }
 
     func bindVoiceCallbacks() {
-        voice.onCommit = { falado in
-            handleVoiceCommittedUtterance(falado)
+        voice.onCommit = { spoken in
+            handleVoiceCommittedUtterance(spoken)
         }
         voice.onEmptyFinish = {
             guard liveVoice.isActive, liveVoice.phase == .listening else { return }
@@ -304,16 +304,16 @@ extension ChatScreen {
         }
     }
 
-    func handleVoiceCommittedUtterance(_ falado: String) {
-        store.sinalDeVozDoTurno = voice.sinalDoUltimoTurno
-        turnoVeioDeVoz = true
+    func handleVoiceCommittedUtterance(_ spoken: String) {
+        store.turnVoiceSignal = voice.lastTurnSignal
+        turnStartedByVoice = true
         lastForwardedTranscriptLength = 0
         if liveVoice.isActive {
             liveVoice.voiceLabel = depth.label
-            liveVoice.onUserUtteranceCommitted(falado)
+            liveVoice.onUserUtteranceCommitted(spoken)
             LiveActivityManager.shared.updateVoiceSession(state: liveVoice)
         }
-        sendText(falado)
+        sendText(spoken)
     }
 
     // MARK: - Live voice session lifecycle
@@ -325,7 +325,7 @@ extension ChatScreen {
             await gptLive.stop()
         }
         usingGPTLiveFullDuplex = false
-        voz.parar()
+        voiceOutput.stop()
         voice.stopQuietly()
         bindVoiceCallbacks()
 
@@ -365,7 +365,7 @@ extension ChatScreen {
                 LiveActivityManager.shared.updateVoiceSession(state: liveVoice)
             }
             gptLive.onDelegateToBackend = { delegationCtx in
-                let useMoE = (depth == .moe || depth == .fundo)
+                let useMoE = (depth == .moe || depth == .deep)
                 return await store.executeGPTLiveDelegation(delegationCtx, useMoE: useMoE)
             }
             store.onVoiceResearchStart = { runId, campaign, slug, totalSteps, activeLens in
@@ -463,8 +463,8 @@ extension ChatScreen {
         let started = await voice.startContinuousTurn()
         if !started && liveVoice.isActive {
             liveVoice.phase = .paused
-            liveVoice.liveLine = voice.erro
-                ?? voice.motivoDaRecusa
+            liveVoice.liveLine = voice.error
+                ?? voice.refusalReason
                 ?? "Microfone indisponível agora — toque para retomar"
             LiveActivityManager.shared.updateVoiceSession(state: liveVoice)
         }
@@ -487,10 +487,10 @@ extension ChatScreen {
             lastForwardedTranscriptLength = 0
             LiveActivityManager.shared.updateVoiceSession(state: liveVoice)
             if liveVoice.phase == .paused {
-                voz.parar()
+                voiceOutput.stop()
                 voice.stopQuietly()
             } else if liveVoice.phase == .listening {
-                voz.parar()
+                voiceOutput.stop()
                 Task { await armNextLiveVoiceTurn() }
             }
 
@@ -504,7 +504,7 @@ extension ChatScreen {
             }
             liveVoiceLoopTask?.cancel()
             liveVoiceLoopTask = nil
-            voz.parar()
+            voiceOutput.stop()
             voice.stopQuietly()
             liveVoice.apply(command: .interruptAndListen)
             lastForwardedTranscriptLength = 0
@@ -532,7 +532,7 @@ extension ChatScreen {
                 await gptLive.stop()
             }
         }
-        voz.parar()
+        voiceOutput.stop()
         voice.stopQuietly()
         lastForwardedTranscriptLength = 0
         liveVoice.apply(command: .endSession)

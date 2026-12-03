@@ -178,7 +178,7 @@ public enum OpenAILiveProtocol {
 
     /// Trunca texto respeitando limites de frase para caber com segurança no limite de 500 tokens por append do GPT-Live.
     public static func truncateForLiveAppend(_ raw: String, maxChars: Int = maxAppendCharacters) -> String {
-        let clean = CompanionVoice.prepararTextoParaFala(raw)
+        let clean = CompanionVoice.sanitizeTextForSpeech(raw)
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard clean.count > maxChars else { return clean }

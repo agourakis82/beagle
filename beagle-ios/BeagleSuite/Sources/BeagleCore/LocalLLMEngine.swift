@@ -48,9 +48,9 @@ public final class LocalLLMEngine {
     private static let defaultGenerateParameters = GenerateParameters(maxTokens: 2048, temperature: 0.7)
     #endif
 
-    /// RAM física em GB, medida. O gate de modelo depende disso e divisão
-    /// inteira já quase custou a recusa do 14B num aparelho que o comporta.
-    nonisolated public static var ramGBMedida: Double {
+    /// Physical RAM in GB, measured as floating-point. Model gating depends on this and
+    /// integer division would reject a 14B model on devices that fit it.
+    nonisolated public static var measuredRAMGB: Double {
         Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824.0
     }
 
@@ -69,69 +69,58 @@ public final class LocalLLMEngine {
         return OnDeviceModel(rawValue: raw)
     }
 
-    // MARK: - Sobreviver ao fechamento do app e à falta de rede
+    // MARK: - Persist across app restarts & offline environments
 
-    /// Onde os pesos ficam. **Não** em Caches: o iOS esvazia o diretório de
-    /// Caches sob pressão de armazenamento, e o modelo sumiria exatamente no
-    /// momento em que ele está sem rede, dentro do hospital.
-    nonisolated public static var pesosBase: URL {
+    /// Where local weights live. **Not** in Caches: iOS evicts Caches under storage
+    /// pressure, which would wipe the model right when the user is offline inside a hospital.
+    nonisolated public static var weightsBaseURL: URL {
         let fm = FileManager.default
-        let raiz = (try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
+        let root = (try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                 appropriateFor: nil, create: true))
             ?? fm.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        let dir = raiz.appendingPathComponent("modelos-locais", isDirectory: true)
+        let dir = root.appendingPathComponent("modelos-locais", isDirectory: true)
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         var url = dir
         var rv = URLResourceValues()
-        rv.isExcludedFromBackup = true          // pesos são re-baixáveis; backup não
+        rv.isExcludedFromBackup = true          // weights are re-downloadable; do not back up
         try? url.setResourceValues(rv)
         return dir
     }
 
-    /// Move o que já foi baixado para Caches, uma vez. Sem isto, a mudança de
-    /// diretório obrigaria a re-baixar vários GB — possivelmente no 5G.
-    nonisolated public static func migrarPesosDeCaches() {
+    /// Moves weights previously downloaded to Caches into Application Support once.
+    nonisolated public static func migrateCachedWeights() {
         let fm = FileManager.default
-        guard let velho = fm.urls(for: .cachesDirectory, in: .userDomainMask).first?
+        guard let legacyDir = fm.urls(for: .cachesDirectory, in: .userDomainMask).first?
             .appendingPathComponent("models", isDirectory: true),
-              fm.fileExists(atPath: velho.path) else { return }
-        let novo = pesosBase.appendingPathComponent("models", isDirectory: true)
-        if fm.fileExists(atPath: novo.path) { return }
-        try? fm.createDirectory(at: novo.deletingLastPathComponent(),
+              fm.fileExists(atPath: legacyDir.path) else { return }
+        let targetDir = weightsBaseURL.appendingPathComponent("models", isDirectory: true)
+        if fm.fileExists(atPath: targetDir.path) { return }
+        try? fm.createDirectory(at: targetDir.deletingLastPathComponent(),
                                 withIntermediateDirectories: true)
-        try? fm.moveItem(at: velho, to: novo)
+        try? fm.moveItem(at: legacyDir, to: targetDir)
     }
 
-    /// Os pesos deste modelo estão no aparelho? Config sozinho não basta —
-    /// um download interrompido deixa config.json e nenhum peso.
-    public func pesosPresentes(_ model: OnDeviceModel) -> Bool {
-        // Sem MLX não há runtime local (macOS, por exemplo): a resposta honesta
-        // é "não tenho pesos", não uma exceção de compilação.
+    /// Whether the weights for `model` exist on disk (`config.json` + `.safetensors`/`.npz`).
+    public func hasLocalWeights(for model: OnDeviceModel) -> Bool {
         #if !canImport(MLXLLM)
         return false
         #else
         let repo = model.mlxConfiguration.name
-        let dir = Self.pesosBase.appendingPathComponent("models/\(repo)", isDirectory: true)
+        let dir = Self.weightsBaseURL.appendingPathComponent("models/\(repo)", isDirectory: true)
         let fm = FileManager.default
         guard fm.fileExists(atPath: dir.appendingPathComponent("config.json").path) else { return false }
-        let itens = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
-        return itens.contains { $0.hasSuffix(".safetensors") || $0.hasSuffix(".npz") }
+        let items = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+        return items.contains { $0.hasSuffix(".safetensors") || $0.hasSuffix(".npz") }
         #endif
     }
 
-    /// Recarrega o último modelo escolhido, **só** se os pesos já estiverem aqui.
-    ///
-    /// O engine sempre guardou qual modelo ele escolheu, mas ninguém recarregava
-    /// ao abrir o app: `isReady` voltava a false a cada abertura e o caminho
-    /// offline caía silenciosamente para a nuvem, que sem rede falha. Este é o
-    /// conserto. A checagem de pesos presentes existe para nunca disparar um
-    /// download de vários GB no celular sem ele pedir.
+    /// Reloads the last selected model **only** if its weights are already present on disk.
     @discardableResult
-    public func restaurarUltimoModelo() async -> Bool {
+    public func restoreLastModel() async -> Bool {
         if isReady { return true }
         if case .loading = loadState { return false }
-        Self.migrarPesosDeCaches()
-        guard let model = lastSelectedModel, pesosPresentes(model) else { return false }
+        Self.migrateCachedWeights()
+        guard let model = lastSelectedModel, hasLocalWeights(for: model) else { return false }
         await load(model)
         return isReady
     }
@@ -168,8 +157,8 @@ public final class LocalLLMEngine {
     /// The currently loaded Mamba draft model, if any.
     public internal(set) var mambaModel: OnDeviceModel?
 
-    /// Instruções de SISTEMA em vigor na sessão local.
-    var instrucoesAtuais: String?
+    /// Active system instructions in the local chat session.
+    var currentInstructions: String?
 
     private init() {
         #if canImport(MLXLLM) && !targetEnvironment(simulator)
@@ -197,14 +186,8 @@ public final class LocalLLMEngine {
     }
     #endif
 
-    /// Desliga o raciocínio no modelo, quando ele entende o pedido.
-    ///
-    /// O Qwen3 é híbrido: por padrão emite um bloco <think> que costuma ser
-    /// VÁRIAS VEZES maior que a resposta. Filtrar depois resolve o vazamento na
-    /// tela, mas não o tempo — e o tempo é o que dói num corredor de hospital.
-    /// `/no_think` é o interruptor suave do Qwen; em modelo que não conhece, seria
-    /// texto solto no sistema, então só entra quando o modelo é da família.
-    public var sufixoSemRaciocinio: String {
+    /// Soft `/no_think` suffix for Qwen3 hybrid models to suppress lengthy `<think>` chains.
+    public var noThinkingSuffix: String {
         guard let m = currentModel else { return "" }
         return m.rawValue.hasPrefix("qwen3") ? "\n\n/no_think" : ""
     }

@@ -32,7 +32,7 @@ public struct CompanionLaunchAction: Sendable, Equatable {
 ///
 /// It exists because the destination and the thing that knows about the URL live in different
 /// views: `BeagleCockpitApp` receives `onOpenURL`, while the screen that can actually present the
-/// Frota is `BeagleSurface` (iPhone) or the iPad sidebar. Rather than thread a binding through
+/// Fleet is `BeagleSurface` (iPhone) or the iPad sidebar. Rather than thread a binding through
 /// every layer, the URL handler parks a request here and whoever can honour it consumes it.
 ///
 /// This is what a Live Activity, Action Button Shortcut, Spotlight tap, or Control Center button
@@ -74,13 +74,13 @@ public final class DeepLinkRouter {
     public private(set) var pendingProject: ProjectLaunchTarget?
 
     public enum Destination: String, Sendable, CaseIterable {
-        case chat       // Companion chat (e.g. from Share Sheet `beagle://chat`, Action Button, Spotlight)
-        case capture    // Quick thought capture sheet (`beagle://capture`)
-        case fundo      // Modo Fundo / Deep Exploration (`beagle://fundo`)
-        case sintese    // Síntese Matinal Diária (`beagle://sintese`)
-        case frota      // Mission Control: who needs you
-        case oficina    // dev half: is it green / what broke / where am I
-        case work       // the older agent deck
+        case chat = "chat"                 // Companion chat (e.g. from Share Sheet `beagle://chat`, Action Button, Spotlight)
+        case capture = "capture"           // Quick thought capture sheet (`beagle://capture`)
+        case deepExploration = "fundo"     // Modo Fundo / Deep Exploration (`beagle://fundo`)
+        case dailySynthesis = "sintese"    // Síntese Matinal Diária (`beagle://sintese`)
+        case fleet = "frota"               // Mission Control: who needs you (`beagle://frota`)
+        case workshop = "oficina"          // Dev half: is it green / what broke / where am I (`beagle://oficina`)
+        case work = "work"                 // The older agent deck (`beagle://work`)
     }
 
     private init() {}
@@ -94,10 +94,14 @@ public final class DeepLinkRouter {
         switch token {
         case "voice", "ask", "new", "conversation":
             return .chat
-        case "deep", "godeep", "modo-fundo":
-            return .fundo
+        case "deep", "godeep", "modo-fundo", "deep-exploration":
+            return .deepExploration
         case "morning", "daily", "daily-synthesis":
-            return .sintese
+            return .dailySynthesis
+        case "fleet":
+            return .fleet
+        case "workshop":
+            return .workshop
         default:
             return Destination(rawValue: token)
         }

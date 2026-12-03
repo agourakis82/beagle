@@ -342,7 +342,7 @@ struct DirectBrainTransportTests {
         ```
         Fica tranquilo comigo.
         """
-        let clean = CompanionVoice.prepararTextoParaFala(raw)
+        let clean = CompanionVoice.sanitizeTextForSpeech(raw)
         #expect(!clean.contains("Nota rápida"))
         #expect(!clean.contains("**"))
         #expect(!clean.contains("https://sus.gov.br"))
@@ -351,7 +351,7 @@ struct DirectBrainTransportTests {
         #expect(clean.contains("Fica tranquilo comigo."))
 
         let longParagraph = Array(repeating: "Frase curta de teste clínico em português. ", count: 120).joined()
-        let chunks = CompanionVoice.fatiarEmBlocosDeFala(longParagraph, limite: 1200)
+        let chunks = CompanionVoice.chunkTextForSpeech(longParagraph, maxLength: 1200)
         #expect(chunks.count >= 4)
         #expect(chunks.allSatisfy { $0.count <= 1200 && !$0.isEmpty })
     }
@@ -850,7 +850,7 @@ struct DirectBrainTransportTests {
     func openAIRealtime21MiniAndGPTLive11ProtocolRoundTrip() throws {
         // 1. CompanionVoice: PCM16LE 24kHz -> 44-byte RIFF/WAVE header + odd-byte trimming
         let pcmSamples = Data([0x01, 0x02, 0x03, 0x04, 0xFF]) // 5 bytes -> trims trailing odd byte -> 4 bytes payload
-        let wav = CompanionVoice.encapsularPCM16EmWAV(pcmSamples, sampleRate: 24_000, channels: 1, bitsPerSample: 16)
+        let wav = CompanionVoice.wrapPCM16InWAV(pcmSamples, sampleRate: 24_000, channels: 1, bitsPerSample: 16)
         #expect(wav.count == 48) // 44 header + 4 aligned PCM bytes
         #expect(String(decoding: wav.prefix(4), as: UTF8.self) == "RIFF")
         #expect(String(decoding: wav[8..<12], as: UTF8.self) == "WAVE")
@@ -874,7 +874,7 @@ struct DirectBrainTransportTests {
         #expect(rtAudioOut["voice"] as? String == "cedar")
         #expect((rtAudioOut["format"] as? [String: Any])?["rate"] as? Int == 24_000)
 
-        let speechCreate = CompanionVoice.realtimeSpeechResponsePayload(texto: "Bom plantão, Demetrios.")
+        let speechCreate = CompanionVoice.realtimeSpeechResponsePayload(text: "Bom plantão, Demetrios.")
         let rtResp = try #require(speechCreate["response"] as? [String: Any])
         #expect(rtResp["conversation"] as? String == "none")
         #expect(rtResp["output_modalities"] as? [String] == ["audio"])
@@ -1249,14 +1249,14 @@ struct DirectBrainTransportTests {
         // 1. DeepLinkRouter routes beagle://fundo and beagle://sintese + aliases
         let router = DeepLinkRouter.shared
         _ = router.consume()
-        #expect(DeepLinkRouter.destination(for: URL(string: "beagle://fundo")!) == .fundo)
-        #expect(DeepLinkRouter.destination(for: URL(string: "beagle://modo-fundo")!) == .fundo)
-        #expect(DeepLinkRouter.destination(for: URL(string: "beagle://sintese")!) == .sintese)
-        #expect(DeepLinkRouter.destination(for: URL(string: "beagle://daily-synthesis")!) == .sintese)
-        router.request(.fundo)
-        #expect(router.consume() == .fundo)
-        router.request(.sintese)
-        #expect(router.consume() == .sintese)
+        #expect(DeepLinkRouter.destination(for: URL(string: "beagle://fundo")!) == .deepExploration)
+        #expect(DeepLinkRouter.destination(for: URL(string: "beagle://modo-fundo")!) == .deepExploration)
+        #expect(DeepLinkRouter.destination(for: URL(string: "beagle://sintese")!) == .dailySynthesis)
+        #expect(DeepLinkRouter.destination(for: URL(string: "beagle://daily-synthesis")!) == .dailySynthesis)
+        router.request(.deepExploration)
+        #expect(router.consume() == .deepExploration)
+        router.request(.dailySynthesis)
+        #expect(router.consume() == .dailySynthesis)
 
         // 2. ResearchRunAttributes.ContentState backward compatibility with legacy cluster APNs payloads
         #if os(iOS)
@@ -1608,7 +1608,7 @@ struct DirectBrainTransportTests {
     @MainActor
     func modoFundoHydrationSimulationSandboxComparisonAndDeepVoiceIntent() async throws {
         // 1. Deep Voice Intent Classification (GPT-Live 1.1 -> Background Delegation)
-        #expect(ConversationStore.classifyDeepVoiceIntent("Roda o modo fundo sobre neuroplasticidade glutamatérgica") == .modoFundo)
+        #expect(ConversationStore.classifyDeepVoiceIntent("Roda o modo fundo sobre neuroplasticidade glutamatérgica") == .deepMode)
         #expect(ConversationStore.classifyDeepVoiceIntent("Calcula a farmacocinética PBPK da S-cetamina no Rosalind") == .rosalindBio)
         #expect(ConversationStore.classifyDeepVoiceIntent("Me lê a síntese matinal de hoje") == .morningSynthesis)
         #expect(ConversationStore.classifyDeepVoiceIntent("Bom dia, tudo tranquilo?") == nil)

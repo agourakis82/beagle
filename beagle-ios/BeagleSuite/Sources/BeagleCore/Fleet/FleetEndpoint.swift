@@ -14,8 +14,8 @@ public struct FleetEndpoint: Sendable {
     /// The real workspace agent lanes — tmux session ids on `sounio-workspace-control-0`,
     /// allowlisted in `platform-bridge.mjs` and seeded into the Loom broker.
     ///
-    /// Esta lista é o roster de TERMINAIS: cada nome aqui tem uma sessão tmux atrás, e é a ela
-    /// que `FleetTerminalStore` abre um PTY. Não é o allowlist de ação — ver `actionableLanes`.
+    /// Roster of TERMINAL lanes: each entry has an underlying tmux session that `FleetTerminalStore`
+    /// attaches a PTY to. For protocol-level action allowlisting, see `actionableLanes`.
     public static let terminalAgents: [String] = [
         "claude-1", "claude-2", "claude-3",
         "codex-1", "codex-2", "codex-3",
@@ -27,34 +27,14 @@ public struct FleetEndpoint: Sendable {
         "repo",
     ]
 
-    /// Lanes servidas pelo **loomd** (supervisor por protocolo, JSON-RPC dentro do pod). Elas
-    /// aparecem no board e aceitam ação, mas NÃO têm sessão tmux: abrir terminal para uma delas
-    /// só pode dar erro.
+    /// Lanes served by **loomd** (protocol supervisor, JSON-RPC inside the pod). They appear on
+    /// the board and accept actions, but have NO tmux session: opening a terminal for one fails.
     ///
-    /// Medido hoje: `loom-1` tinha sido posto na lista acima, que é literalmente o que
-    /// `FleetTerminalStore.agents` publica na aba Terminais — o app oferecia um terminal
-    /// impossível. Duas perguntas diferentes ("posso AGIR nesta lane?" e "posso ABRIR esta
-    /// lane?") não podem compartilhar uma lista só.
-    /// 🚨 O roster do loomd é CONFIGURADO no pod (`SOUNIO_LOOMD_LANES` no launcher), então esta
-    /// lista é um espelho — e espelho envelhece. Ao adotar `codex-4` em 10-ago-2026 a lane subiu,
-    /// respondeu, apareceu no `/v2/state`, e o app **não a listava**: `actionableLanes` é o
-    /// allowlist consultado antes de montar qualquer POST, e sem estar aqui a lane chega no frame
-    /// e é descartada em silêncio, sem erro e sem log.
-    ///
-    /// Enquanto o servidor não publicar o roster de protocolo num frame, isto tem que ser
-    /// atualizado junto com o launcher. É dívida DECLARADA, não descuido: as duas listas precisam
-    /// virar uma, vinda do servidor.
-    ///
-    /// 🚨 15-ago-2026: media ao vivo em `curl 127.0.0.1:4400/v2/state` (dentro do pod) — o loomd
-    /// está de pé e observa `claude-1/2/3/4`, `codex-4` e `loom-1` de verdade, com turno e título
-    /// reais. A semente antiga (`["loom-1", "codex-4"]`) tinha as duas ÚNICAS lanes que sobraram
-    /// certas por acidente; as outras quatro caíam no allowlist só quando o roster do SERVIDOR
-    /// chegava — e a Sessão ficava com o trilho vazio até esse frame aparecer.
+    /// Seeded mirror of `SOUNIO_LOOMD_LANES` on the pod launcher until the server's live roster
+    /// frame arrives via `FleetStateStore.loomdRoster`.
     public static let loomdLanes: [String] = ["claude-1", "claude-2", "claude-3", "claude-4", "codex-4", "loom-1"]
 
-    /// Tudo em que o board pode agir: terminais + lanes do loomd. É o allowlist consultado
-    /// antes de montar um POST de tecla/isolamento — sem estar aqui, a lane chega no frame e é
-    /// descartada em silêncio, sem erro e sem log.
+    /// Every lane the board can act on: terminal lanes + loomd protocol lanes.
     public static let actionableLanes: [String] = terminalAgents + loomdLanes
 
     public let host: String
@@ -70,25 +50,15 @@ public struct FleetEndpoint: Sendable {
     ) {
         self.host = host
         self.scheme = scheme
-        // Default to the app's canonical cockpit token (Secrets.plist, gitignored — same source
-        // every other cockpit call uses). A token is now REQUIRED for the Loom socket: it carries
-        // keystrokes into live sessions, so the cockpit stopped accepting the forgeable
-        // `tailscale-user-login` header alone on write paths. Empty stays empty, so a missing
-        // Secrets.plist fails loudly with 401 instead of looking like a network problem.
-        // Resolved across every source a client might have: explicit → the iOS bundle's
-        // Secrets.plist → BEAGLE_COCKPIT_TOKEN → ~/.beagle/cockpit-token. The macOS app is a
-        // package executable with no bundle, so without the last two it would 401 forever and
-        // look like a network fault. Nil stays nil so the UI can say WHY.
         self.token = CockpitToken.resolve(explicit: token)
     }
 
-    /// Pode-se AGIR nesta lane? (tecla, isolamento) — inclui as lanes do loomd.
+    /// Whether the board can act on this lane (keystroke, isolation, RPC) — includes loomd lanes.
     public static func isKnownAgent(_ agent: String) -> Bool {
         actionableLanes.contains(agent)
     }
 
-    /// Existe um terminal para ABRIR? Só as sessões tmux. Estritamente mais restrito que
-    /// `isKnownAgent`, e é essa folga entre os dois conjuntos que o roster único apagava.
+    /// Whether a tmux terminal exists for this lane. Strictly narrower than `isKnownAgent`.
     public static func hasTerminal(_ agent: String) -> Bool {
         terminalAgents.contains(agent)
     }
@@ -113,9 +83,9 @@ public struct FleetEndpoint: Sendable {
         return req
     }
 
-    /// The Oficina reading: `http(s)://<host>/api/mobile/v1/oficina`, same auth posture as the
+    /// The Workshop reading: `http(s)://<host>/api/mobile/v1/oficina`, same auth posture as the
     /// Loom socket (tailnet header, or the cockpit token via the public gateway).
-    public func oficinaRequest() -> URLRequest? {
+    public func workshopRequest() -> URLRequest? {
         var c = URLComponents()
         c.scheme = (scheme == "wss") ? "https" : "http"
         c.host = host
@@ -140,11 +110,7 @@ public struct FleetEndpoint: Sendable {
     }
 
     /// Press ONE named key in a lane, via `tmux send-keys` — no attach, so it never becomes a
-    /// tmux client and never resizes his panes (tmux sizes a window to its smallest client).
-    ///
-    /// The server decides whether the key is allowed, from a screen it re-reads inside the
-    /// request. A lane whose question needs a typed sentence is refused with a reason; the UI
-    /// must open the terminal instead of pretending a keystroke answered it.
+    /// tmux client and never resizes panes.
     public func laneKeyRequest(sid: String, key: LaneKey) -> URLRequest? {
         guard Self.isKnownAgent(sid) else { return nil }
         guard var req = jsonRequest(path: "/api/mobile/v1/lanes/\(sid)/key") else { return nil }
@@ -154,15 +120,7 @@ public struct FleetEndpoint: Sendable {
         return req
     }
 
-    /// Move a lane into its own git worktree. Only sound for a lane at rest — the server enforces
-    /// that, because moving restarts the agent there and its context is lost.
-    /// Responder ao pedido que a lane está fazendo. Irmã de `laneKeyRequest`, não substituta:
-    /// `/key` diz "entregue ESTA tecla" e só faz sentido onde existe um pane; `/approve` diz
-    /// "responda ao pedido" e deixa o SERVIDOR escolher o mecanismo a partir de quem serve a
-    /// lane. Numa lane do loomd não há tecla nenhuma para nomear.
-    ///
-    /// O `sid` vem do frame do próprio servidor, não de digitação — mas passa por um teste de
-    /// charset assim mesmo, porque ele entra num caminho de URL.
+    /// Answer a typed RPC approval request on a protocol lane (`/approve`).
     public func laneApproveRequest(sid: String, allow: Bool = true) -> URLRequest? {
         guard !sid.isEmpty, sid.count <= 64,
               sid.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else { return nil }
@@ -173,13 +131,7 @@ public struct FleetEndpoint: Sendable {
         return req
     }
 
-    /// Um pedido em TEXTO LIVRE para uma lane de protocolo.
-    ///
-    /// O texto vai no CORPO, e a única razão de isto ser dizível em uma linha é que o servidor
-    /// nunca o interpola num shell: ele o repassa pelo stdin do exec. A checagem de charset aqui
-    /// é do `sid` — que entra no caminho da URL — nunca do texto, que é livre por definição.
-    ///
-    /// O 202 do servidor significa ACEITO, não concluído: quem conta o resto é a trama.
+    /// Send a free-text prompt to a protocol lane.
     public func lanePromptRequest(sid: String, text: String) -> URLRequest? {
         guard Self.isLaneName(sid) else { return nil }
         guard var req = jsonRequest(path: "/api/mobile/v1/lanes/\(sid)/prompt") else { return nil }
@@ -189,32 +141,25 @@ public struct FleetEndpoint: Sendable {
         return req
     }
 
-    /// Parar o turno em curso, ou GUIÁ-LO sem matar.
-    ///
-    /// Guiar acrescenta instrução ao turno que já corre; interromper joga fora o que ele fez.
-    /// São ações diferentes para a mesma percepção — "está indo para o lugar errado" — e a tela
-    /// oferece a barata primeiro.
-    public func laneTurnRequest(sid: String, interromper: Bool, text: String = "") -> URLRequest? {
+    /// Interrupt the active turn or steer it with additional instructions.
+    public func laneTurnRequest(sid: String, interrupt: Bool, text: String = "") -> URLRequest? {
         guard Self.isLaneName(sid) else { return nil }
-        guard interromper || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        let acao = interromper ? "interrupt" : "steer"
-        guard var req = jsonRequest(path: "/api/mobile/v1/lanes/\(sid)/\(acao)") else { return nil }
+        guard interrupt || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let action = interrupt ? "interrupt" : "steer"
+        guard var req = jsonRequest(path: "/api/mobile/v1/lanes/\(sid)/\(action)") else { return nil }
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = interromper ? Data("{}".utf8) : (try? JSONSerialization.data(withJSONObject: ["text": text]))
+        req.httpBody = interrupt ? Data("{}".utf8) : (try? JSONSerialization.data(withJSONObject: ["text": text]))
         return req
     }
 
-    /// A conversa a partir de um cursor. `since` é o maior `seq` já visto — o servidor devolve o
-    /// próximo cursor pronto, então o cliente nunca o deriva do último elemento (que é `nil`
-    /// quando o poll não trouxe novidade, o caso comum).
+    /// Fetch conversation events starting after `since` (`seq` cursor).
     public func laneTurnsRequest(sid: String, since: Int) -> URLRequest? {
         guard Self.isLaneName(sid), since >= 0 else { return nil }
         return jsonRequest(path: "/api/mobile/v1/lanes/\(sid)/turns", query: ["since": String(since)])
     }
 
-    /// Charset de nome de lane que pode entrar num caminho de URL. Espelha `SAFE_LOOMD_LANE` do
-    /// servidor — que é a tranca de verdade; esta evita construir um request condenado.
+    /// Charset check for lane names embedded in URL paths (mirrors `SAFE_LOOMD_LANE` on server).
     static func isLaneName(_ sid: String) -> Bool {
         !sid.isEmpty && sid.count <= 64
             && sid.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
@@ -229,10 +174,6 @@ public struct FleetEndpoint: Sendable {
         return req
     }
 
-    /// 🚨 `query` é parâmetro SEPARADO, e tem que ser. `URLComponents.path` percent-encoda o `?`,
-    /// então passar `"/…/turns?since=0"` como caminho produzia `/…/turns%3Fsince=0` — uma rota que
-    /// não existe, e o servidor respondia **404**. Apareceu como "erro 404 no canto" na Sessão, e
-    /// nenhuma compilação nem teste de tipo pegaria: a string estava perfeita, o lugar era errado.
     private func jsonRequest(path: String, query: [String: String] = [:]) -> URLRequest? {
         var c = URLComponents()
         c.scheme = (scheme == "wss") ? "https" : "http"

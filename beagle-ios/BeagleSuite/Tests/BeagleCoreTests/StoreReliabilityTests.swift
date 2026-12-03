@@ -3,7 +3,7 @@
 //  BeagleCoreTests
 //
 //  End-to-end deterministic unit tests (zero live network) covering DI-enabled stores and clients:
-//  HPCStore, SpaceWeatherStore, OficinaStore, CatalogStore, and BeagleMCPClient.
+//  HPCStore, SpaceWeatherStore, WorkshopStore, CatalogStore, and BeagleMCPClient.
 //
 
 import Foundation
@@ -205,11 +205,11 @@ struct StoreReliabilityTests {
         #expect(store.latest?.kp == 5.3)
     }
 
-    // MARK: - OficinaStore
+    // MARK: - WorkshopStore
 
-    @Test("OficinaStore decodes observed state and preserves last-known PRs on 401/503")
+    @Test("WorkshopStore decodes observed state and preserves last-known PRs on 401/503")
     @MainActor
-    func oficinaStoreReliability() async {
+    func workshopStoreReliability() async {
         let host = "oficina-store.beagle.test"
         let status = Mutex<Int>(200)
 
@@ -249,7 +249,7 @@ struct StoreReliabilityTests {
 
         let session = StoreMockURLProtocol.makeSession()
         let endpoint = FleetEndpoint(host: host, scheme: "wss", token: "oficina-tok")
-        let store = OficinaStore(endpoint: endpoint, session: session)
+        let store = WorkshopStore(endpoint: endpoint, session: session)
 
         await store.refresh()
         #expect(store.fetchError == nil)

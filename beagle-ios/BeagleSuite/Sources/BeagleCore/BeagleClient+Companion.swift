@@ -67,7 +67,7 @@ extension BeagleClient {
         history: [[String: String]] = [],
         hrvMs: Double? = nil,
         voiceWpm: Double? = nil,
-        voicePausa: Double? = nil,
+        voicePauseRatio: Double? = nil,
         readiness: String? = nil,
         sleepHours: Double? = nil,
         kp: Double? = nil,
@@ -90,7 +90,7 @@ extension BeagleClient {
             physioPolicy: physioPolicy,
             lastContactAt: lastContactAt,
             history: history,
-            hrvMs: hrvMs, voiceWpm: voiceWpm, voicePausa: voicePausa,
+            hrvMs: hrvMs, voiceWpm: voiceWpm, voicePauseRatio: voicePauseRatio,
             readiness: readiness, sleepHours: sleepHours,
             kp: kp, dst: dst, solarWind: solarWind, bz: bz,
             voiceModel: voiceModel,
@@ -102,13 +102,13 @@ extension BeagleClient {
     /// Inject the live body + sky fields into a chat request body (shared by llmComplete +
     /// the streaming path). Only present values are sent — the server's `## Agora` fills in
     /// the rest from its own fetch.
-    /// Sinal de TOM (`voiceWpm`/`voicePausa`): derivado no aparelho quando ele falou
+    /// Sinal de TOM (`voiceWpm`/`voicePauseRatio`): derivado no aparelho quando ele falou
     /// em vez de digitar. São dois números; o áudio é descartado no iPhone e nunca
     /// sai. Ausentes quando ele digitou — ausência aqui significa "não falei", não
     /// "falei normal".
     static func addLiveContext(_ body: inout [String: any Sendable], hrvMs: Double?, readiness: String?,
                                sleepHours: Double?, kp: Double?, dst: Double?, solarWind: Double?, bz: Double?,
-                               voiceWpm: Double? = nil, voicePausa: Double? = nil) {
+                               voiceWpm: Double? = nil, voicePauseRatio: Double? = nil) {
         if let hrvMs { body["hrv_ms"] = hrvMs }
         if let readiness, !readiness.isEmpty { body["readiness"] = readiness }
         if let sleepHours { body["sleep_hours"] = sleepHours }
@@ -117,9 +117,9 @@ extension BeagleClient {
         if let solarWind { body["solar_wind"] = solarWind }
         if let bz { body["bz"] = bz }
         if let voiceWpm { body["voice_speech_rate_wpm"] = voiceWpm }
-        if let voicePausa { body["voice_pause_ratio"] = voicePausa }
+        if let voicePauseRatio { body["voice_pause_ratio"] = voicePauseRatio }
         // His logged State of Mind (≤6 h, with labels) and a fresh heart-rate sample (≤15 min).
-        AfetoAoVivo.aplicar(&body)
+        LiveAffect.apply(&body)
     }
 
     // MARK: - A boca
@@ -168,18 +168,16 @@ extension BeagleClient {
         return Truthful(value: nil, mode: .stale, observedAt: nil, source: nil, error: lastError)
     }
 
-    // MARK: - A chegada (síntese proativa)
+    // MARK: - Arrival Synthesis (proactive synthesis)
 
     public struct ArrivalSynthesis: Sendable {
-        public let texto: String
-        /// O servidor se recusou a sintetizar por falta de material. É o
-        /// comportamento correto, não uma falha.
-        public let insuficiente: Bool
+        public let text: String
+        /// The server declined to synthesize due to insufficient recent material.
+        public let isInsufficient: Bool
     }
 
-    /// Busca o que ele deixou. Acumula o SSE inteiro em vez de transmitir: isto
-    /// não é fala ao vivo, é algo que já estava dito quando ele abriu o app —
-    /// mostrar aparecendo letra a letra mentiria sobre o tempo.
+    /// Fetches what the companion left while away. Buffers the entire SSE response rather than streaming:
+    /// arrival text was already written before opening the app.
     public func arrivalSynthesis(windowDays: Int = 3) async -> Truthful<ArrivalSynthesis> {
         let debugLabel = "[ArrivalSynthesis] POST /api/mobile/v1/synthesize"
         let cockpitURLs = BeagleEndpoints.cockpitURLs
@@ -199,21 +197,21 @@ extension BeagleClient {
                     lastError = "HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)"
                     continue
                 }
-                var texto = ""
-                var insuficiente = false
-                for try await linha in bytes.lines {
-                    guard linha.hasPrefix("data:") else { continue }
-                    let bruto = String(linha.dropFirst(5)).trimmingCharacters(in: .whitespaces)
-                    guard let d = bruto.data(using: .utf8),
+                var text = ""
+                var isInsufficient = false
+                for try await line in bytes.lines {
+                    guard line.hasPrefix("data:") else { continue }
+                    let raw = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+                    guard let d = raw.data(using: .utf8),
                           let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { continue }
-                    if let t = j["token"] as? String { texto += t }
+                    if let t = j["token"] as? String { text += t }
                     if j["done"] != nil {
-                        insuficiente = (j["insufficient"] as? Bool) ?? false
+                        isInsufficient = (j["insufficient"] as? Bool) ?? false
                         break
                     }
                 }
-                print("\(debugLabel) ok — \(texto.count) chars, insuficiente=\(insuficiente)")
-                return Truthful(value: ArrivalSynthesis(texto: texto, insuficiente: insuficiente),
+                print("\(debugLabel) ok — \(text.count) chars, isInsufficient=\(isInsufficient)")
+                return Truthful(value: ArrivalSynthesis(text: text, isInsufficient: isInsufficient),
                                 mode: .observed, observedAt: .now, source: url.host, error: nil)
             } catch {
                 lastError = error.localizedDescription
@@ -360,7 +358,7 @@ extension BeagleClient {
         history: [[String: String]] = [],
         hrvMs: Double? = nil,
         voiceWpm: Double? = nil,
-        voicePausa: Double? = nil,
+        voicePauseRatio: Double? = nil,
         readiness: String? = nil,
         sleepHours: Double? = nil,
         kp: Double? = nil,
@@ -421,7 +419,7 @@ extension BeagleClient {
         }
         Self.addLiveContext(&body, hrvMs: hrvMs, readiness: readiness, sleepHours: sleepHours,
                             kp: kp, dst: dst, solarWind: solarWind, bz: bz,
-                            voiceWpm: voiceWpm, voicePausa: voicePausa)
+                            voiceWpm: voiceWpm, voicePauseRatio: voicePauseRatio)
 
         let cockpitURLs: [URL] = BeagleEndpoints.cockpitURLs
 
@@ -548,7 +546,7 @@ extension BeagleClient {
 
     /// Forecast (the forward half of the Agora charts): hourly temp/UV/AQI + the NOAA
     /// planetary-K 3-day forecast. Public endpoint (no auth), wrapped in `Truthful`.
-    public func physiomeForecast() async -> Truthful<AgoraForecast> {
+    public func physiomeForecast() async -> Truthful<NowForecast> {
         let bases = BeagleEndpoints.physiomeURLs
         var lastError = "physiome forecast unreachable"
         for base in bases {
@@ -563,11 +561,11 @@ extension BeagleClient {
                     lastError = "HTTP \(code)"
                     continue
                 }
-                let decoded = try decoder.decode(AgoraForecast.self, from: data)
+                let decoded = try decoder.decode(NowForecast.self, from: data)
                 return .observed(decoded, source: url.host)
             } catch {
                 lastError = error.localizedDescription
-                print("[AgoraForecast] \(base.host ?? "?") error: \(error.localizedDescription)")
+                print("[NowForecast] \(base.host ?? "?") error: \(error.localizedDescription)")
                 continue
             }
         }

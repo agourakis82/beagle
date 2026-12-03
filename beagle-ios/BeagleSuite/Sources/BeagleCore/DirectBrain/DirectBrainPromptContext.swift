@@ -22,7 +22,7 @@ extension DirectBrainClient {
         currentSky: SpaceWeatherStore.Snapshot?,
         flowState: String?,
         sleepQuality01: Double?,
-        voiceTone: (wpm: Double?, pausa: Double)?,
+        voiceTone: (wpm: Double?, pauseRatio: Double)?,
         lastContactAt: Date?,
         rollingSummary: String?,
         recentThreadDigest: String?,
@@ -88,7 +88,7 @@ extension DirectBrainClient {
         }
         if let voiceTone {
             let wpmStr = voiceTone.wpm.map { String(format: "%.0f WPM", $0) } ?? "n/d"
-            agoraLines.append(String(format: "Cadência de voz neste turno: %@ · proporção de pausa: %.0f%%", wpmStr, voiceTone.pausa * 100))
+            agoraLines.append(String(format: "Cadência de voz neste turno: %@ · proporção de pausa: %.0f%%", wpmStr, voiceTone.pauseRatio * 100))
         }
 
         if let sky = currentSky {
@@ -133,7 +133,7 @@ extension DirectBrainClient {
         currentSky: SpaceWeatherStore.Snapshot?,
         flowState: String?,
         sleepQuality01: Double?,
-        voiceTone: (wpm: Double?, pausa: Double)?,
+        voiceTone: (wpm: Double?, pauseRatio: Double)?,
         lastContactAt: Date?,
         rollingSummary: String?,
         recentThreadDigest: String?,

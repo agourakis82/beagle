@@ -24,7 +24,17 @@ import VisionKit
 /// is the constant — only the engine changes). Live switching so the user judges pt-BR for himself.
 enum ChatDepth: String, CaseIterable, Identifiable {
     // .moe combines the uncensored on-device model (Layer 1 raw listening) with OpenAI GPT-6.2 + Beagle MCP + Cluster Memory.
-    case moe, gpt, gptSol, sonnet, opus, localUncensored, grok, glm, kimi, minimax, fundo
+    case moe = "moe"
+    case gpt = "gpt"
+    case gptSol = "gptSol"
+    case sonnet = "sonnet"
+    case opus = "opus"
+    case localUncensored = "localUncensored"
+    case grok = "grok"
+    case glm = "glm"
+    case kimi = "kimi"
+    case minimax = "minimax"
+    case deep = "fundo"
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -38,7 +48,7 @@ enum ChatDepth: String, CaseIterable, Identifiable {
         case .glm: return "GLM 5.2"
         case .kimi: return "Kimi 2.6"
         case .minimax: return "MiniMax M3"
-        case .fundo: return "Fundo"
+        case .deep: return "Fundo"
         }
     }
     var subtitle: String {
@@ -53,7 +63,7 @@ enum ChatDepth: String, CaseIterable, Identifiable {
         case .glm: return "cluster"
         case .kimi: return "voz alternativa"
         case .minimax: return "voz alternativa"
-        case .fundo: return "exploração profunda"
+        case .deep: return "exploração profunda"
         }
     }
     var systemImage: String {
@@ -65,10 +75,10 @@ enum ChatDepth: String, CaseIterable, Identifiable {
         case .localUncensored: return "cpu.fill"
         case .grok: return "bolt"
         case .glm, .kimi, .minimax: return "waveform"
-        case .fundo: return "scope"
+        case .deep: return "scope"
         }
     }
-    /// Personal-path voiceModel (router model_name); nil = server default. `.fundo` → Go-Deeper.
+    /// Personal-path voiceModel (router model_name); nil = server default. `.deep` → Go-Deeper.
     var voiceModel: String? {
         switch self {
         case .moe: return "moe"
@@ -81,7 +91,7 @@ enum ChatDepth: String, CaseIterable, Identifiable {
         case .glm: return "glm-5.2"
         case .kimi: return "kimi-k2.6"
         case .minimax: return "minimax-m3"
-        case .fundo: return nil
+        case .deep: return nil
         }
     }
 }
@@ -142,7 +152,7 @@ struct ChatComposer: View {
     /// silêncio idêntico a "não apertei direito". Uma linha curta, apagada, que
     /// some sozinha quando a voz volta a funcionar.
     @ViewBuilder
-    private var avisoDeVoz: some View {
+    private var voiceNotice: some View {
         if let pdfImportError, !pdfImportError.isEmpty {
             Text(pdfImportError)
                 .font(BeagleFont.caption.font)
@@ -153,13 +163,13 @@ struct ChatComposer: View {
                 .font(BeagleFont.caption.font)
                 .foregroundStyle(BeagleTheme.postureWarm)
                 .padding(.horizontal, BeagleSpacing.xs)
-        } else if let recusa = voice.motivoDaRecusa, !recusa.isEmpty {
-            Text(recusa)
+        } else if let refusal = voice.refusalReason, !refusal.isEmpty {
+            Text(refusal)
                 .font(BeagleFont.caption.font)
                 .foregroundStyle(BeagleTheme.postureWarm)
                 .padding(.horizontal, BeagleSpacing.xs)
-        } else if let erro = voice.erro, !erro.isEmpty {
-            Text(erro)
+        } else if let error = voice.error, !error.isEmpty {
+            Text(error)
                 .font(BeagleFont.caption.font)
                 .foregroundStyle(BeagleTheme.postureWarm)
                 .padding(.horizontal, BeagleSpacing.xs)
@@ -168,7 +178,7 @@ struct ChatComposer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: BeagleSpacing.xs) {
-            avisoDeVoz
+            voiceNotice
             if hasAttachment || isExtractingPDF { attachmentChip }
 
             HStack(alignment: .bottom, spacing: 4) {
@@ -439,8 +449,8 @@ struct ChatComposer: View {
 
     private var depthTint: Color {
         switch depth {
-        case .moe, .fundo: return BeagleTheme.truthObserved
-        case .localUncensored: return MessageBubble.marcaAmbar
+        case .moe, .deep: return BeagleTheme.truthObserved
+        case .localUncensored: return MessageBubble.amberAccent
         case .gpt: return BeagleTheme.truthRemembered
         default: return BeagleTheme.textSecondary
         }
@@ -578,7 +588,7 @@ struct ChatComposer: View {
     }
 
     private var attachmentChipSubtitle: String {
-        let activeLabel = depth == .fundo ? ChatDepth.moe.label : depth.label
+        let activeLabel = depth == .deep ? ChatDepth.moe.label : depth.label
         if isExtractingPDF { return String(localized: "extraindo páginas + OCR no aparelho…") }
         if let doc = attachedDocument {
             let ocrTag = doc.ocrUsedPages > 0 ? " · OCR em \(doc.ocrUsedPages) pág." : ""

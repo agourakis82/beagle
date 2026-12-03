@@ -54,68 +54,68 @@ struct BeagleCockpitApp: App {
     var body: some Scene {
         WindowGroup {
             if hasCompletedOnboarding && !forceOnboardingInSession {
-                RootView(path: $navigationPath, bootError: $bootError, launchOverrides: launchOverrides)
-                .environment(catalog)
-                .environment(cognitive)
-                .environment(physio)
-                .environment(hpc)
-                .modelContainer(for: [
-                    PersistedThought.self,
-                    PersistedMessage.self,
-                    PersistedConversation.self,
-                    PersistedDeepSession.self,
-                    PersistedExocortexHomeSnapshot.self,
-                    PersistedAssistedImportOutbox.self,
-                ], inMemory: ProcessInfo.processInfo.arguments.contains("--ui-testing"))
-                .sheet(isPresented: Binding(
-                    get: { MemorySearchNavigation.shared.episodeID != nil },
-                    set: { if !$0 { MemorySearchNavigation.shared.episodeID = nil } }
-                )) {
-                    if let id = MemorySearchNavigation.shared.episodeID {
-                        MemorySearchDetailView(episodeID: id)
+                BeagleCockpitRootView(path: $navigationPath, bootError: $bootError, launchOverrides: launchOverrides)
+                    .environment(catalog)
+                    .environment(cognitive)
+                    .environment(physio)
+                    .environment(hpc)
+                    .modelContainer(for: [
+                        PersistedThought.self,
+                        PersistedMessage.self,
+                        PersistedConversation.self,
+                        PersistedDeepSession.self,
+                        PersistedExocortexHomeSnapshot.self,
+                        PersistedAssistedImportOutbox.self,
+                    ], inMemory: ProcessInfo.processInfo.arguments.contains("--ui-testing"))
+                    .sheet(isPresented: Binding(
+                        get: { MemorySearchNavigation.shared.episodeID != nil },
+                        set: { if !$0 { MemorySearchNavigation.shared.episodeID = nil } }
+                    )) {
+                        if let id = MemorySearchNavigation.shared.episodeID {
+                            MemorySearchDetailView(episodeID: id)
+                        }
                     }
-                }
-                .sheet(isPresented: Binding(
-                    get: { ResearchRunSearchNavigation.shared.runID != nil },
-                    set: { if !$0 { ResearchRunSearchNavigation.shared.runID = nil } }
-                )) {
-                    if let runID = ResearchRunSearchNavigation.shared.runID {
-                        ResearchRunSearchDetailView(runID: runID)
+                    .sheet(isPresented: Binding(
+                        get: { ResearchRunSearchNavigation.shared.runID != nil },
+                        set: { if !$0 { ResearchRunSearchNavigation.shared.runID = nil } }
+                    )) {
+                        if let runID = ResearchRunSearchNavigation.shared.runID {
+                            ResearchRunSearchDetailView(runID: runID)
+                        }
                     }
-                }
-                .task {
-                    guard !ProcessInfo.processInfo.arguments.contains("--ui-testing") else { return }
-                    await LiveActivityManager.shared.restoreClusterActivitiesAfterLaunch()
-                    await MemorySearchIndex.refresh()
-                }
-                .onOpenURL { url in
-                    handleDeepLink(url)
-                }
-                .onContinueUserActivity("dev.sounio.cockpit.viewProject") { activity in
-                    if let slug = activity.userInfo?["slug"] as? String {
-                        DeepLinkRouter.shared.requestProject(.init(slug: slug))
+                    .task {
+                        guard !ProcessInfo.processInfo.arguments.contains("--ui-testing") else { return }
+                        await LiveActivityManager.shared.restoreClusterActivitiesAfterLaunch()
+                        await MemorySearchIndex.refresh()
                     }
-                }
-                .onContinueUserActivity("dev.sounio.cockpit.viewAgent") { activity in
-                    if let slug = activity.userInfo?["slug"] as? String {
-                        let kind = (activity.userInfo?["agentKind"] as? String)
-                            ?? (activity.userInfo?["kind"] as? String)
-                        DeepLinkRouter.shared.requestProject(.init(slug: slug, agentKind: kind))
+                    .onOpenURL { url in
+                        handleDeepLink(url)
                     }
-                }
-                #if canImport(CoreSpotlight) && !os(watchOS)
-                .onContinueUserActivity(CSSearchableItemActionType) { activity in
-                    if let rawId = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
-                       let convId = ConversationSpotlightIndexer.conversationId(fromSpotlightIdentifier: rawId) {
-                        navigationPath = NavigationPath()
-                        DeepLinkRouter.shared.requestCompanionAction(
-                            CompanionLaunchAction(conversationId: convId)
-                        )
+                    .onContinueUserActivity("dev.sounio.cockpit.viewProject") { activity in
+                        if let slug = activity.userInfo?["slug"] as? String {
+                            DeepLinkRouter.shared.requestProject(.init(slug: slug))
+                        }
                     }
-                }
-                #endif
-                .preferredColorScheme(.dark)
-        .tint(BeagleTheme.truthObserved)
+                    .onContinueUserActivity("dev.sounio.cockpit.viewAgent") { activity in
+                        if let slug = activity.userInfo?["slug"] as? String {
+                            let kind = (activity.userInfo?["agentKind"] as? String)
+                                ?? (activity.userInfo?["kind"] as? String)
+                            DeepLinkRouter.shared.requestProject(.init(slug: slug, agentKind: kind))
+                        }
+                    }
+                    #if canImport(CoreSpotlight) && !os(watchOS)
+                    .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                        if let rawId = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+                           let convId = ConversationSpotlightIndexer.conversationId(fromSpotlightIdentifier: rawId) {
+                            navigationPath = NavigationPath()
+                            DeepLinkRouter.shared.requestCompanionAction(
+                                CompanionLaunchAction(conversationId: convId)
+                            )
+                        }
+                    }
+                    #endif
+                    .preferredColorScheme(.dark)
+                    .tint(BeagleTheme.truthObserved)
             } else {
                 OnboardingView(isComplete: Binding(
                     get: { hasCompletedOnboarding && !forceOnboardingInSession },
@@ -200,7 +200,7 @@ struct BeagleCockpitApp: App {
         _ = DeepLinkRouter.shared.open(url)
     }
 
-    // bootstrap() moved to RootView where modelContext is properly available
+    // bootstrap() moved to BeagleCockpitRootView where modelContext is properly available
 }
 
 #if os(iOS)

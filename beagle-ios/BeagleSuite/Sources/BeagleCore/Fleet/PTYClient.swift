@@ -7,11 +7,7 @@ import Observation
 /// One view onto a single fleet agent over the **Loom** broker (`/ws/loom`).
 /// Each client owns its own multiplexed connection and `subscribe`s to exactly one lane sid,
 /// demultiplexing only that sid's frames. Main-actor isolated: it feeds bytes straight into the
-/// main-actor SwiftTerm view. The public surface is unchanged from the old `/pty` client, so the
-/// store/view layers keep working — only the transport swapped.
-///
-/// (A single shared connection for the whole fleet is the Phase 2 refactor; per-client
-/// connections keep this repoint minimal and the broker handles many clients cleanly.)
+/// main-actor SwiftTerm view.
 @MainActor
 @Observable
 public final class PTYClient {
@@ -47,7 +43,7 @@ public final class PTYClient {
     }
 
     /// Local error for a dead socket that never throws on its own — the ping watchdog
-    /// tripped instead of `receive()` (see the half-open-socket defect this file exists to fix).
+    /// tripped instead of `receive()`.
     private enum KeepaliveError: LocalizedError {
         case pongTimeout
         var errorDescription: String? { "pong timeout — socket presumed half-open" }
@@ -82,20 +78,11 @@ public final class PTYClient {
     private var lastRows = 0
 
     // MARK: - Keepalive (ping/pong watchdog)
-    //
-    // `URLSessionWebSocketTask.receive()` does not throw on a half-open socket (server gone,
-    // no FIN/RST ever arrives) — it just hangs forever, and the client sits in `.connected`
-    // showing a live terminal that will never receive another byte. A ping/pong heartbeat is
-    // the only way to notice: if the pong never comes back within the watchdog window, we treat
-    // that exactly like a `receive()` failure and go through the same drop → backoff → retry path.
 
     private var pingLoop: Task<Void, Never>?
     private var lastPongAt: Date = .distantPast
     private let pingIntervalSeconds: UInt64 = 15
     private let pongTimeoutSeconds: TimeInterval = 45
-    /// Guards against `receive()` throwing and the ping watchdog firing for the same dead
-    /// socket at nearly the same instant — without this, both paths would independently
-    /// schedule a reconnect and the client would briefly run two connect attempts.
     private var dropInFlight = false
 
     public init(agent: String, endpoint: FleetEndpoint = FleetEndpoint()) {
@@ -117,7 +104,6 @@ public final class PTYClient {
         let t = session.webSocketTask(with: request)
         task = t
         t.resume()
-        // Frames queue until the socket opens; subscribe immediately, then replay the size.
         sendRaw(FleetEndpoint.subscribeFrame(sid: agent))
         if lastCols > 0 && lastRows > 0 {
             sendRaw(FleetEndpoint.resizeFrame(sid: agent, cols: lastCols, rows: lastRows))
@@ -145,7 +131,7 @@ public final class PTYClient {
                     }
                 } catch {
                     guard self.task === t else {
-                        self.trace("erro em socket já substituído/fechado — ignorado")
+                        self.trace("error on superseded/closed socket — ignored")
                         break
                     }
                     self.handleDrop(error)
@@ -155,13 +141,9 @@ public final class PTYClient {
         }
     }
 
-    /// Ping every ~15s and watch for the pong. Two failure shapes matter here, both treated as
-    /// a drop: `sendPing`'s own completion handler calling back with an error, and — the case
-    /// that actually bit us — `sendPing` itself hanging on a half-open socket, caught by the
-    /// wall-clock watchdog before the next tick fires.
     private func startPingLoop() {
         pingLoop?.cancel()
-        lastPongAt = Date()   // don't fail before the first tick has a chance to ping
+        lastPongAt = Date()
         pingLoop = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
@@ -169,10 +151,10 @@ public final class PTYClient {
                 guard !Task.isCancelled else { break }
                 guard let t = self.task else { break }
 
-                if PTYClient.deveDerrubar(
-                    ultimoPong: self.lastPongAt.timeIntervalSinceReferenceDate,
-                    agora: Date().timeIntervalSinceReferenceDate,
-                    tetoSegundos: self.pongTimeoutSeconds
+                if PTYClient.shouldDropForPongTimeout(
+                    lastPong: self.lastPongAt.timeIntervalSinceReferenceDate,
+                    now: Date().timeIntervalSinceReferenceDate,
+                    timeoutSeconds: self.pongTimeoutSeconds
                 ) {
                     self.trace("pong watchdog expired — treating as drop")
                     self.handleDrop(KeepaliveError.pongTimeout)
@@ -186,8 +168,6 @@ public final class PTYClient {
                             self.trace("ping failed: \(error)")
                             self.handleDrop(error)
                         } else {
-                            // Live socket confirmed: a connection that's been up for hours
-                            // shouldn't carry a stale failure count from long ago.
                             self.lastPongAt = Date()
                             self.retries = 0
                             self.trace("pong ok")
@@ -218,12 +198,11 @@ public final class PTYClient {
             guard (obj["sid"] as? String) == agent else { return }
             state = .failed("lane exited")
         case "error":
-            // A lane-scoped error (e.g. failed to attach); a connection-scoped one has no sid.
             if let sid = obj["sid"] as? String, sid == agent {
                 state = .failed((obj["message"] as? String) ?? "loom error")
             }
         default:
-            break   // "sessions" / "state" — not needed for a single-lane terminal view.
+            break
         }
     }
 
@@ -235,12 +214,8 @@ public final class PTYClient {
         pingLoop?.cancel(); pingLoop = nil
         retryTask?.cancel(); retryTask = nil
         retries += 1
-        // The lane NEVER gives up for good — `.failed` is shown past `maxRetries` purely so the
-        // UI can tell the operator something's wrong, but the retry loop below keeps running
-        // with a capped backoff regardless, so the network coming back brings the lane back
-        // without the operator reopening the app.
         state = retries >= maxRetries ? .failed(error.localizedDescription) : .reconnecting
-        let delayMs = PTYClient.proximoAtrasoMs(retries: retries)
+        let delayMs = PTYClient.nextRetryDelayMs(retries: retries)
         retryTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(delayMs))
             guard !Task.isCancelled, let self, !self.closedByCaller else { return }
@@ -250,26 +225,22 @@ public final class PTYClient {
     }
 
     /// Pure: has too long passed since the last pong to still trust the socket?
-    /// Extracted so the 45s watchdog window is assertable without ever sleeping 45s.
-    /// `nonisolated` (and free of any instance state) so tests can call it synchronously
-    /// without hopping onto the main actor.
-    nonisolated static func deveDerrubar(ultimoPong: TimeInterval, agora: TimeInterval, tetoSegundos: TimeInterval) -> Bool {
-        (agora - ultimoPong) > tetoSegundos
+    nonisolated static func shouldDropForPongTimeout(
+        lastPong: TimeInterval,
+        now: TimeInterval,
+        timeoutSeconds: TimeInterval
+    ) -> Bool {
+        (now - lastPong) > timeoutSeconds
     }
 
     /// Pure: exponential backoff with a ~30s ceiling, floor at 500ms so it never tight-loops.
-    /// No upper bound on `retries` — the client keeps retrying forever, it just stops growing
-    /// the delay past the ceiling. (This is what replaces the old `retries < maxRetries`
-    /// permanent give-up that made a network blip fatal to a lane forever.)
-    nonisolated static func proximoAtrasoMs(retries: Int) -> Int {
-        let tetoMs = 30_000
-        let expoente = min(max(retries, 1), 7)
-        let bruto = 250 * (1 << expoente)
-        return min(tetoMs, bruto)
+    nonisolated static func nextRetryDelayMs(retries: Int) -> Int {
+        let ceilingMs = 30_000
+        let exponent = min(max(retries, 1), 7)
+        let rawDelay = 250 * (1 << exponent)
+        return min(ceilingMs, rawDelay)
     }
 
-    /// DEBUG breadcrumb on stderr — a terminal that attaches to nothing looks identical to a
-    /// quiet agent, and the difference matters.
     private func trace(_ m: String) {
         #if DEBUG
         FileHandle.standardError.write(Data("[pty:\(agent)] \(m)\n".utf8))
@@ -296,7 +267,7 @@ public final class PTYClient {
         retryTask?.cancel(); retryTask = nil
         receiveLoop?.cancel(); receiveLoop = nil
         pingLoop?.cancel(); pingLoop = nil
-        sendRaw(FleetEndpoint.unsubscribeFrame(sid: agent))   // detach without killing the lane
+        sendRaw(FleetEndpoint.unsubscribeFrame(sid: agent))
         task?.cancel(with: .goingAway, reason: nil); task = nil
         state = .idle; retries = 0
     }

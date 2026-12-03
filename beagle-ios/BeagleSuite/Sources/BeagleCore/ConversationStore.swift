@@ -10,7 +10,8 @@
 //  - `ConversationStore+Streaming.swift`         (auto-routing, Fast FM, Local MLX, MoE, Cloud SSE)
 //  - `ConversationStore+Persistence.swift`       (SwiftData, threads, rolling summary, Spotlight, outbox, memory sync)
 //  - `ConversationStore+VoiceLive.swift`         (GPT-Live full-duplex voice bubbles & async delegation)
-//  - `ConversationStore+OfflineGrounding.swift`  (offline hospital grounding + `BulaTrecho` / `BulaStore`)
+//  - `ConversationStore+OfflineGrounding.swift`  (offline hospital grounding & prompt-echo guard)
+//  - `DrugInsertStore.swift`                     (offline SQLite package insert & PCDT clinical reference)
 //
 
 import Foundation
@@ -138,12 +139,9 @@ public final class ConversationStore {
     public var modelContext: ModelContext?
 
     let client: BeagleClient
-    /// Sinal de tom do turno que ele acabou de FALAR — ritmo e pausa, derivados no
-    /// aparelho. O áudio nunca sai do iPhone.
-    ///
-    /// Consumido uma vez por turno: sem isso, a mensagem DIGITADA seguinte herdaria
-    /// o tom da fala anterior, e o companion falaria de um "agora" que já passou.
-    public var sinalDeVozDoTurno: (wpm: Double?, pausa: Double)?
+    /// Voice prosody signal for the turn just spoken — speech rate and pause ratio derived
+    /// on-device. Audio never leaves the iPhone. Consumed once per turn.
+    public var turnVoiceSignal: (wpm: Double?, pauseRatio: Double)?
 
     let llm = LocalLLMEngine.shared
     let assistedImportEncoder = JSONEncoder()
@@ -204,13 +202,13 @@ public final class ConversationStore {
         // Aquece o modelo local na abertura, se os pesos já estiverem aqui.
         // Carregar 8B leva dezenas de segundos; pagar isso quando a rede já caiu
         // é pagar no pior momento possível.
-        print(String(format: "[Beagle] RAM fisica: %.2f GB", LocalLLMEngine.ramGBMedida))
+        print(String(format: "[Beagle] RAM fisica: %.2f GB", LocalLLMEngine.measuredRAMGB))
         // Carregar o modelo na ABERTURA matava o app: o iOS mata em
         // per-process-limit ~6,45 GB e os pesos sozinhos são 4,29 GB. Online ele
         // não precisa do modelo — então só carrega quando a rede cai, e devolve
         // a memória quando ela volta.
         NetworkMonitor.shared.onDisconnect = {
-            Task { @MainActor in await LocalLLMEngine.shared.restaurarUltimoModelo() }
+            Task { @MainActor in await LocalLLMEngine.shared.restoreLastModel() }
         }
     }
 
@@ -377,7 +375,7 @@ public final class ConversationStore {
     /// last `<think>` onward.
     /// Exposto e nonisolated para poder ser testado: o caso que quebrou não foi o
     /// bloco fechado, foi o PARCIAL durante o streaming.
-    nonisolated static func semRaciocinio(_ text: String) -> String {
+    nonisolated static func stripReasoning(_ text: String) -> String {
         var s = text
         if let regex = try? NSRegularExpression(pattern: "<think>[\\s\\S]*?</think>", options: [.caseInsensitive]) {
             s = regex.stringByReplacingMatches(in: s, options: [], range: NSRange(s.startIndex..., in: s), withTemplate: "")
@@ -389,5 +387,5 @@ public final class ConversationStore {
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    func stripReasoning(_ text: String) -> String { Self.semRaciocinio(text) }
+    func stripReasoning(_ text: String) -> String { Self.stripReasoning(text) }
 }

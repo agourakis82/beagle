@@ -61,7 +61,7 @@ enum PresenceAssets {
 
     /// Falso quando os laços não foram empacotados — a vista some em silêncio em
     /// vez de deixar um retângulo preto no lugar da presença.
-    static var isAvailable: Bool { loopURL(for: .atento) != nil }
+    static var isAvailable: Bool { loopURL(for: .attentive) != nil }
 }
 
 // MARK: - Host AVPlayerLayer (A/B)

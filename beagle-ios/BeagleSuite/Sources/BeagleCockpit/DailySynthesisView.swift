@@ -32,7 +32,7 @@ struct DailySynthesisView: View {
     @State private var sendingToGrokBot = false
     @State private var sentToGrokBot = false
     @State private var grokBotError: String?
-    @State private var voz = CompanionVoice()
+    @State private var voice = CompanionVoice()
 
     var body: some View {
         NavigationStack {
@@ -54,7 +54,7 @@ struct DailySynthesisView: View {
             .toolbar {
                 ToolbarItem(placement: closePlacement) {
                     Button("Fechar") {
-                        voz.parar()
+                        voice.stop()
                         dismiss()
                     }
                     .foregroundStyle(BeagleTheme.textSecondary)
@@ -64,21 +64,21 @@ struct DailySynthesisView: View {
                     HStack(spacing: BeagleSpacing.sm) {
                         if !streamedText.isEmpty && !isStreaming {
                             Button {
-                                if voz.estaAtivo {
-                                    voz.parar()
+                                if voice.isActive {
+                                    voice.stop()
                                 } else {
-                                    Task { await voz.falar(streamedText, id: "daily-synthesis") }
+                                    Task { await voice.speak(streamedText, id: "daily-synthesis") }
                                 }
                             } label: {
-                                Image(systemName: voz.estaAtivo ? "stop.circle.fill" : "speaker.wave.2.fill")
+                                Image(systemName: voice.isActive ? "stop.circle.fill" : "speaker.wave.2.fill")
                                     .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(voz.estaAtivo ? BeagleTheme.postureWarm : BeagleTheme.truthObserved)
+                                    .foregroundStyle(voice.isActive ? BeagleTheme.postureWarm : BeagleTheme.truthObserved)
                             }
-                            .accessibilityLabel(voz.estaAtivo ? "Parar leitura da síntese" : "Ouvir síntese matinal")
+                            .accessibilityLabel(voice.isActive ? "Parar leitura da síntese" : "Ouvir síntese matinal")
                         }
                         if !isStreaming && !isGatheringContext {
                             Button {
-                                voz.parar()
+                                voice.stop()
                                 Task { await runSynthesis(forceRefresh: true) }
                             } label: {
                                 Label("Regerar", systemImage: "arrow.clockwise")
@@ -101,7 +101,7 @@ struct DailySynthesisView: View {
             }
         }
         .onDisappear {
-            voz.parar()
+            voice.stop()
         }
         .task {
             guard !hasStarted else { return }
@@ -254,25 +254,25 @@ struct DailySynthesisView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: BeagleSpacing.sm) {
                     Button {
-                        if voz.estaAtivo {
-                            voz.parar()
+                        if voice.isActive {
+                            voice.stop()
                         } else {
-                            Task { await voz.falar(streamedText, id: "daily-synthesis-footer") }
+                            Task { await voice.speak(streamedText, id: "daily-synthesis-footer") }
                         }
                     } label: {
                         HStack(spacing: BeagleSpacing.xxs + 1) {
-                            Image(systemName: voz.estaAtivo ? "stop.fill" : "speaker.wave.2.fill")
+                            Image(systemName: voice.isActive ? "stop.fill" : "speaker.wave.2.fill")
                                 .font(.system(size: 12))
-                            Text(voz.estaAtivo ? "Parar voz" : "Ouvir síntese")
+                            Text(voice.isActive ? "Parar voz" : "Ouvir síntese")
                                 .font(BeagleFont.caption.font)
                                 .fontWeight(.medium)
                         }
-                        .foregroundStyle(voz.estaAtivo ? BeagleTheme.postureWarm : BeagleTheme.truthObserved)
+                        .foregroundStyle(voice.isActive ? BeagleTheme.postureWarm : BeagleTheme.truthObserved)
                         .padding(.horizontal, BeagleSpacing.sm + 2)
                         .padding(.vertical, BeagleSpacing.xs)
                         .background(
                             Capsule()
-                                .fill((voz.estaAtivo ? BeagleTheme.postureWarm : BeagleTheme.truthObserved).opacity(0.10))
+                                .fill((voice.isActive ? BeagleTheme.postureWarm : BeagleTheme.truthObserved).opacity(0.10))
                         )
                     }
                     .buttonStyle(.plain)

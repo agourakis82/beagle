@@ -8,8 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		00F812AB7229A6E94A452495 /* BeagleWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F5D747E9BE19D4C2DAFD1E6 /* BeagleWatchApp.swift */; };
-		029E94DF2B6FD3EFABFAF744 /* AgoraDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE98C9276CD162B3C8A73ACB /* AgoraDetailView.swift */; };
-		06BB7ABD02B36D11C5057D62 /* JournalingSuggestionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A08540D355E6437F5F11ED49 /* JournalingSuggestionsView.swift */; };
+		029E94DF2B6FD3EFABFAF744 /* NowDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE98C9276CD162B3C8A73ACB /* NowDetailView.swift */; };
+		06BB7ABD02B36D11C5057D62 /* JournalingSuggestionsCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A08540D355E6437F5F11ED49 /* JournalingSuggestionsCard.swift */; };
 		07B8D37F69C9E4CB96C4998B /* MetalKitSceneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 079902F8466F54216CFC4A97 /* MetalKitSceneView.swift */; };
 		0903EF3C5D718C63331416A2 /* ProceduralSplatController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C740B0FAE6F3B1EB9033F330 /* ProceduralSplatController.swift */; };
 		0DD04528F8D0BA08681233BE /* FoundationModelsAgent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1160A4CA5DCDC7BF7C91604C /* FoundationModelsAgent.swift */; };
@@ -46,7 +46,7 @@
 		6793B25D5614DB8D752B4AA7 /* MetalKitSceneRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33C43E52CFE080A1A53483E0 /* MetalKitSceneRenderer.swift */; };
 		6DDB4BC3B8EB67E8090EE6BF /* BeagleInputBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = F96E1A662D877979794235C0 /* BeagleInputBar.swift */; };
 		70A9B7E7B7390D0AC93EA953 /* ChatScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5733F7DF5C9A723D82336A5C /* ChatScreen.swift */; };
-		742ABE528AA4B9ED1469FF13 /* Constants.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED8D2C606B61A2AE04D24FCA /* Constants.swift */; };
+		742ABE528AA4B9ED1469FF13 /* SplatConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED8D2C606B61A2AE04D24FCA /* SplatConstants.swift */; };
 		8003CBD314227378F652535A /* BeagleSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88F68F6456B64893491C1B93 /* BeagleSurface.swift */; };
 		8074F587452ECB33D0DAEA08 /* LorenzAttractorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2CE724AEFED517CAC6C94C0 /* LorenzAttractorView.swift */; };
 		812A510B2CB1DD41E687C600 /* BeagleSplatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D18264939BB3C472DC5342F /* BeagleSplatView.swift */; };
@@ -55,7 +55,7 @@
 		8A5884FB4F1AAAAF5E951305 /* BeagleCore in Frameworks */ = {isa = PBXBuildFile; productRef = 89A4FE3D86B15D992A7B5030 /* BeagleCore */; };
 		9186CB9B9DEC4901445A3C3A /* trellis_doodle.ply in Resources */ = {isa = PBXBuildFile; fileRef = 381B14E054CDB5B337BC4A52 /* trellis_doodle.ply */; };
 		92B4E05E95660C6A18722F63 /* BeagleCore in Frameworks */ = {isa = PBXBuildFile; productRef = EC23CD7FEB1FC70A4E7192BF /* BeagleCore */; };
-		940357316D6ABA1C8BB85DF3 /* CognitiveRecall.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCFA09876B0976760E929222 /* CognitiveRecall.swift */; };
+		940357316D6ABA1C8BB85DF3 /* CognitiveRecallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCFA09876B0976760E929222 /* CognitiveRecallView.swift */; };
 		947DC1F85670234F684A0FCF /* MetalSplatter in Frameworks */ = {isa = PBXBuildFile; productRef = BB39F53D2A16552DD1727933 /* MetalSplatter */; };
 		951D9C072CAFC68FA6BAE300 /* AgentActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF024B3743049659F7073E6C /* AgentActivityView.swift */; };
 		955AF5DFA3C5E28DE9E71AAF /* GoDeepButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3FFB051F77F091966ACCC82 /* GoDeepButton.swift */; };
@@ -65,6 +65,10 @@
 		9E87B243B252D1D9E4FF3478 /* AuroraPresence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6228903A5E9B0E149CA85D29 /* AuroraPresence.swift */; };
 		9E98E25D3CAE46B9B15F2F1C /* DreamInsightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5507A9B6D8CF4760BAA8E82F /* DreamInsightsView.swift */; };
 		A3ED060D3B5CB1EB7489B82E /* TriadReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58F534520B1CC1C32DDB9A16 /* TriadReviewView.swift */; };
+		A403755430BECCFF00043592 /* ResearchRunSearchEntity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A403755330BECCFF00043592 /* ResearchRunSearchEntity.swift */; };
+		A403755630BECD6A00043592 /* CognitiveRecallModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A403755530BECD6A00043592 /* CognitiveRecallModels.swift */; };
+		A403755830BECD9D00043592 /* WatchRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A403755730BECD9D00043592 /* WatchRootView.swift */; };
+		A403755A30BECD9D00043592 /* HRVMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A403755930BECD9D00043592 /* HRVMonitor.swift */; };
 		A461CBF330B8892900297321 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A461CBF230B8892900297321 /* Localizable.xcstrings */; };
 		A461CBF630B8892A00297321 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A461CBF530B8892A00297321 /* Localizable.xcstrings */; };
 		A461CBF830B8892B00297321 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A461CBF730B8892B00297321 /* Localizable.xcstrings */; };
@@ -126,20 +130,20 @@
 		BA11C0000000000000000001 /* Secrets.plist in Resources */ = {isa = PBXBuildFile; fileRef = BA11C0000000000000000002 /* Secrets.plist */; };
 		BA1A501000000000000AA001 /* bula.sqlite in Resources */ = {isa = PBXBuildFile; fileRef = BA1A501000000000000AA002 /* bula.sqlite */; };
 		BB19063FBD1E753D7FD91FAA /* PresencePill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C4128C7822635F0B4D0B966 /* PresencePill.swift */; };
-		BD252AA03538ED12C4AFE5D7 /* BeagleWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4401C1953E5FC67C66F29E96 /* BeagleWidgets.swift */; };
+		BD252AA03538ED12C4AFE5D7 /* BeagleWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4401C1953E5FC67C66F29E96 /* BeagleWidgetsBundle.swift */; };
 		BD5252A15774BB0AFF4C2537 /* PlatformView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4EBFAF926379A760494FDDE /* PlatformView.swift */; };
 		BD8DE849A86BAFDCE1CAC86B /* LiveActivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 365A4A4180DF64759923830A /* LiveActivityManager.swift */; };
 		BEAF00010000000000000002 /* BeagleWorkbenchKit in Frameworks */ = {isa = PBXBuildFile; productRef = BEAF00010000000000000001 /* BeagleWorkbenchKit */; };
 		BEAF00040000000000000001 /* BeagleSurface+ExocortexHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF00040000000000000101 /* BeagleSurface+ExocortexHome.swift */; };
-		BEAF00040000000000000002 /* BeagleSurface+LivingHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF00040000000000000102 /* BeagleSurface+LivingHome.swift */; };
-		BEAF00040000000000000003 /* BeagleSurface+MemoryLens.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF00040000000000000103 /* BeagleSurface+MemoryLens.swift */; };
-		BEAF00040000000000000004 /* BeagleSurface+MemoryLensTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF00040000000000000104 /* BeagleSurface+MemoryLensTabs.swift */; };
-		BEAF00040000000000000005 /* BeagleSurface+MemoryLensComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF00040000000000000105 /* BeagleSurface+MemoryLensComponents.swift */; };
+		BEAF00040000000000000002 /* LivingHomeComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF00040000000000000102 /* LivingHomeComponents.swift */; };
+		BEAF00040000000000000003 /* MemoryLensSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF00040000000000000103 /* MemoryLensSheet.swift */; };
+		BEAF00040000000000000004 /* MemoryLensSheet+Tabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF00040000000000000104 /* MemoryLensSheet+Tabs.swift */; };
+		BEAF00040000000000000005 /* MemoryLensComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF00040000000000000105 /* MemoryLensComponents.swift */; };
 		BEAF00040000000000000006 /* WorkView+WorkbenchActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF00040000000000000106 /* WorkView+WorkbenchActions.swift */; };
-		BEAF00040000000000000007 /* WorkView+AgentDeck.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF00040000000000000107 /* WorkView+AgentDeck.swift */; };
-		BEAF00040000000000000008 /* WorkView+VisualCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF00040000000000000108 /* WorkView+VisualCanvas.swift */; };
-		BEAF00040000000000000009 /* WorkView+RendererBakeOff.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF00040000000000000109 /* WorkView+RendererBakeOff.swift */; };
-		BEAF0004000000000000000A /* WorkView+PaperWorkbench.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF0004000000000000010A /* WorkView+PaperWorkbench.swift */; };
+		BEAF00040000000000000007 /* AgentConsoleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF00040000000000000107 /* AgentConsoleView.swift */; };
+		BEAF00040000000000000008 /* VisualWorkCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF00040000000000000108 /* VisualWorkCanvas.swift */; };
+		BEAF00040000000000000009 /* RendererBakeOffSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF00040000000000000109 /* RendererBakeOffSheet.swift */; };
+		BEAF0004000000000000000A /* SounioPaperWorkbenchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF0004000000000000010A /* SounioPaperWorkbenchView.swift */; };
 		BEAF00050000000000000001 /* AgentSessionView+Chrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF00050000000000000101 /* AgentSessionView+Chrome.swift */; };
 		BEAF00050000000000000002 /* AgentSessionView+Lifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF00050000000000000102 /* AgentSessionView+Lifecycle.swift */; };
 		BEAF00050000000000000003 /* AgentSessionView+Presentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEAF00050000000000000103 /* AgentSessionView+Presentation.swift */; };
@@ -169,12 +173,12 @@
 		D70700000000000000000012 /* BeagleCockpitShellChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70700000000000000000002 /* BeagleCockpitShellChrome.swift */; };
 		D70700000000000000000013 /* VisualEvidenceCaptureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70700000000000000000003 /* VisualEvidenceCaptureView.swift */; };
 		D70700000000000000000014 /* CaptureReviewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70700000000000000000004 /* CaptureReviewSheet.swift */; };
-		D70800000000000000000011 /* CognitiveRecall+Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70800000000000000000001 /* CognitiveRecall+Components.swift */; };
+		D70800000000000000000011 /* CognitiveRecallComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70800000000000000000001 /* CognitiveRecallComponents.swift */; };
 		D70800000000000000000012 /* ModelSettingsView+CatalogAndStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70800000000000000000002 /* ModelSettingsView+CatalogAndStatus.swift */; };
 		D70800000000000000000013 /* BeagleSurface+HomeMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70800000000000000000003 /* BeagleSurface+HomeMetrics.swift */; };
 		D70800000000000000000014 /* SpeechRecognizer+Engines.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70800000000000000000004 /* SpeechRecognizer+Engines.swift */; };
-		D70800000000000000000015 /* WorkView+VisualStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70800000000000000000005 /* WorkView+VisualStage.swift */; };
-		D70800000000000000000016 /* WorkView+InspectorRails.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70800000000000000000006 /* WorkView+InspectorRails.swift */; };
+		D70800000000000000000015 /* VisualWorkbenchStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70800000000000000000005 /* VisualWorkbenchStage.swift */; };
+		D70800000000000000000016 /* WorkMemoryInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70800000000000000000006 /* WorkMemoryInspector.swift */; };
 		D70800000000000000000017 /* ModelSettingsView+GrokBot.swift in Sources */ = {isa = PBXBuildFile; fileRef = D70800000000000000000007 /* ModelSettingsView+GrokBot.swift */; };
 		DBDE230C56BD951ED91BCF5C /* ThoughtCaptureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 180E9B8412BB43C5DE2DB991 /* ThoughtCaptureView.swift */; };
 		DC905A79099605C79BAFCD31 /* ControlRoomView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E19225CC4B80CE9408A68022 /* ControlRoomView.swift */; };
@@ -256,7 +260,7 @@
 		3FADF6A9C3533B785FE38619 /* GoDeepView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoDeepView.swift; sourceTree = "<group>"; };
 		4023CB24CCDF9382D2F91CD3 /* ProviderSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProviderSetupView.swift; sourceTree = "<group>"; };
 		4391CB65FB2D130CC3568338 /* BeagleCockpit.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BeagleCockpit.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		4401C1953E5FC67C66F29E96 /* BeagleWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleWidgets.swift; sourceTree = "<group>"; };
+		4401C1953E5FC67C66F29E96 /* BeagleWidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleWidgetsBundle.swift; sourceTree = "<group>"; };
 		441B0B8029610015FF9F9B56 /* CompanionPresence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionPresence.swift; sourceTree = "<group>"; };
 		47BD7CBFD5E7060107B10BFF /* TerminalContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalContentView.swift; sourceTree = "<group>"; };
 		49590C3934C2C786F704ADB3 /* PostureGradientBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostureGradientBackground.swift; sourceTree = "<group>"; };
@@ -290,7 +294,11 @@
 		902E0125E6DDA133D4486E04 /* BuildInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildInfo.swift; sourceTree = "<group>"; };
 		95CF1CF3C4D7F429A2026E2C /* DiagnosticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsView.swift; sourceTree = "<group>"; };
 		9D18264939BB3C472DC5342F /* BeagleSplatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleSplatView.swift; sourceTree = "<group>"; };
-		A08540D355E6437F5F11ED49 /* JournalingSuggestionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalingSuggestionsView.swift; sourceTree = "<group>"; };
+		A08540D355E6437F5F11ED49 /* JournalingSuggestionsCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalingSuggestionsCard.swift; sourceTree = "<group>"; };
+		A403755330BECCFF00043592 /* ResearchRunSearchEntity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResearchRunSearchEntity.swift; sourceTree = "<group>"; };
+		A403755530BECD6A00043592 /* CognitiveRecallModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CognitiveRecallModels.swift; sourceTree = "<group>"; };
+		A403755730BECD9D00043592 /* WatchRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRootView.swift; sourceTree = "<group>"; };
+		A403755930BECD9D00043592 /* HRVMonitor.swift */ = {isa = PBXFileReference; path = HRVMonitor.swift; sourceTree = "<group>"; };
 		A461CBF230B8892900297321 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		A461CBF430B8892A00297321 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		A461CBF530B8892A00297321 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
@@ -354,15 +362,15 @@
 		BA11C0000000000000000002 /* Secrets.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Secrets.plist; sourceTree = "<group>"; };
 		BA1A501000000000000AA002 /* bula.sqlite */ = {isa = PBXFileReference; lastKnownFileType = file; path = bula.sqlite; sourceTree = "<group>"; };
 		BEAF00040000000000000101 /* BeagleSurface+ExocortexHome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BeagleSurface+ExocortexHome.swift"; sourceTree = "<group>"; };
-		BEAF00040000000000000102 /* BeagleSurface+LivingHome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BeagleSurface+LivingHome.swift"; sourceTree = "<group>"; };
-		BEAF00040000000000000103 /* BeagleSurface+MemoryLens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BeagleSurface+MemoryLens.swift"; sourceTree = "<group>"; };
-		BEAF00040000000000000104 /* BeagleSurface+MemoryLensTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BeagleSurface+MemoryLensTabs.swift"; sourceTree = "<group>"; };
-		BEAF00040000000000000105 /* BeagleSurface+MemoryLensComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BeagleSurface+MemoryLensComponents.swift"; sourceTree = "<group>"; };
+		BEAF00040000000000000102 /* LivingHomeComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivingHomeComponents.swift; sourceTree = "<group>"; };
+		BEAF00040000000000000103 /* MemoryLensSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryLensSheet.swift; sourceTree = "<group>"; };
+		BEAF00040000000000000104 /* MemoryLensSheet+Tabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MemoryLensSheet+Tabs.swift"; sourceTree = "<group>"; };
+		BEAF00040000000000000105 /* MemoryLensComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryLensComponents.swift; sourceTree = "<group>"; };
 		BEAF00040000000000000106 /* WorkView+WorkbenchActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkView+WorkbenchActions.swift"; sourceTree = "<group>"; };
-		BEAF00040000000000000107 /* WorkView+AgentDeck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkView+AgentDeck.swift"; sourceTree = "<group>"; };
-		BEAF00040000000000000108 /* WorkView+VisualCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkView+VisualCanvas.swift"; sourceTree = "<group>"; };
-		BEAF00040000000000000109 /* WorkView+RendererBakeOff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkView+RendererBakeOff.swift"; sourceTree = "<group>"; };
-		BEAF0004000000000000010A /* WorkView+PaperWorkbench.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkView+PaperWorkbench.swift"; sourceTree = "<group>"; };
+		BEAF00040000000000000107 /* AgentConsoleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentConsoleView.swift; sourceTree = "<group>"; };
+		BEAF00040000000000000108 /* VisualWorkCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisualWorkCanvas.swift; sourceTree = "<group>"; };
+		BEAF00040000000000000109 /* RendererBakeOffSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RendererBakeOffSheet.swift; sourceTree = "<group>"; };
+		BEAF0004000000000000010A /* SounioPaperWorkbenchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SounioPaperWorkbenchView.swift; sourceTree = "<group>"; };
 		BEAF00050000000000000101 /* AgentSessionView+Chrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AgentSessionView+Chrome.swift"; sourceTree = "<group>"; };
 		BEAF00050000000000000102 /* AgentSessionView+Lifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AgentSessionView+Lifecycle.swift"; sourceTree = "<group>"; };
 		BEAF00050000000000000103 /* AgentSessionView+Presentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AgentSessionView+Presentation.swift"; sourceTree = "<group>"; };
@@ -384,7 +392,7 @@
 		C740B0FAE6F3B1EB9033F330 /* ProceduralSplatController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProceduralSplatController.swift; sourceTree = "<group>"; };
 		CAEDA7BA713E365355EC3D94 /* ChatComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatComposer.swift; sourceTree = "<group>"; };
 		CE66E5A63CE01CAC1A04AF63 /* BeagleWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BeagleWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		CE98C9276CD162B3C8A73ACB /* AgoraDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgoraDetailView.swift; sourceTree = "<group>"; };
+		CE98C9276CD162B3C8A73ACB /* NowDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowDetailView.swift; sourceTree = "<group>"; };
 		CEC7FE0EE0D0A7399591E5E4 /* BeagleShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BeagleShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		D2CE724AEFED517CAC6C94C0 /* LorenzAttractorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LorenzAttractorView.swift; sourceTree = "<group>"; };
 		D4E5BFBC8407D4C833BA3F95 /* CognitiveStateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CognitiveStateView.swift; sourceTree = "<group>"; };
@@ -392,23 +400,23 @@
 		D70700000000000000000002 /* BeagleCockpitShellChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleCockpitShellChrome.swift; sourceTree = "<group>"; };
 		D70700000000000000000003 /* VisualEvidenceCaptureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisualEvidenceCaptureView.swift; sourceTree = "<group>"; };
 		D70700000000000000000004 /* CaptureReviewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureReviewSheet.swift; sourceTree = "<group>"; };
-		D70800000000000000000001 /* CognitiveRecall+Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CognitiveRecall+Components.swift"; sourceTree = "<group>"; };
+		D70800000000000000000001 /* CognitiveRecallComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CognitiveRecallComponents.swift; sourceTree = "<group>"; };
 		D70800000000000000000002 /* ModelSettingsView+CatalogAndStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ModelSettingsView+CatalogAndStatus.swift"; sourceTree = "<group>"; };
 		D70800000000000000000003 /* BeagleSurface+HomeMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BeagleSurface+HomeMetrics.swift"; sourceTree = "<group>"; };
 		D70800000000000000000004 /* SpeechRecognizer+Engines.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SpeechRecognizer+Engines.swift"; sourceTree = "<group>"; };
-		D70800000000000000000005 /* WorkView+VisualStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkView+VisualStage.swift"; sourceTree = "<group>"; };
-		D70800000000000000000006 /* WorkView+InspectorRails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorkView+InspectorRails.swift"; sourceTree = "<group>"; };
+		D70800000000000000000005 /* VisualWorkbenchStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisualWorkbenchStage.swift; sourceTree = "<group>"; };
+		D70800000000000000000006 /* WorkMemoryInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkMemoryInspector.swift; sourceTree = "<group>"; };
 		D70800000000000000000007 /* ModelSettingsView+GrokBot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ModelSettingsView+GrokBot.swift"; sourceTree = "<group>"; };
 		D93ABC6EEEFA5327B2B528AC /* MemoryLensDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryLensDetailView.swift; sourceTree = "<group>"; };
 		E19225CC4B80CE9408A68022 /* ControlRoomView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ControlRoomView.swift; sourceTree = "<group>"; };
 		E19B0440E9914889AB0B8AF2 /* VoiceAcousticAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceAcousticAnalyzer.swift; sourceTree = "<group>"; };
 		E81EA117A445504E0B157182 /* SpatialTriadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpatialTriadView.swift; sourceTree = "<group>"; };
 		E83D053E3A7586E830B4B4BB /* SplatRenderer+ModelRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SplatRenderer+ModelRenderer.swift"; sourceTree = "<group>"; };
-		ED8D2C606B61A2AE04D24FCA /* Constants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Constants.swift; sourceTree = "<group>"; };
+		ED8D2C606B61A2AE04D24FCA /* SplatConstants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplatConstants.swift; sourceTree = "<group>"; };
 		EECE76875D595132E400D65E /* HeatmapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeatmapView.swift; sourceTree = "<group>"; };
 		F3FFB051F77F091966ACCC82 /* GoDeepButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoDeepButton.swift; sourceTree = "<group>"; };
 		F96E1A662D877979794235C0 /* BeagleInputBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleInputBar.swift; sourceTree = "<group>"; };
-		FCFA09876B0976760E929222 /* CognitiveRecall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CognitiveRecall.swift; sourceTree = "<group>"; };
+		FCFA09876B0976760E929222 /* CognitiveRecallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CognitiveRecallView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -498,16 +506,16 @@
 				BEAF00050000000000000101 /* AgentSessionView+Chrome.swift */,
 				BEAF00050000000000000102 /* AgentSessionView+Lifecycle.swift */,
 				BEAF00050000000000000103 /* AgentSessionView+Presentation.swift */,
-				CE98C9276CD162B3C8A73ACB /* AgoraDetailView.swift */,
+				CE98C9276CD162B3C8A73ACB /* NowDetailView.swift */,
 				579CF46941BC31C11ADABDA0 /* BeagleAppIntents.swift */,
 				818230BD313FC8BA33052465 /* BeagleCockpitApp.swift */,
 				D70700000000000000000001 /* BeagleCockpitRootView.swift */,
-				D70800000000000000000001 /* CognitiveRecall+Components.swift */,
+				D70800000000000000000001 /* CognitiveRecallComponents.swift */,
 				D70800000000000000000002 /* ModelSettingsView+CatalogAndStatus.swift */,
 				D70800000000000000000003 /* BeagleSurface+HomeMetrics.swift */,
 				D70800000000000000000004 /* SpeechRecognizer+Engines.swift */,
-				D70800000000000000000005 /* WorkView+VisualStage.swift */,
-				D70800000000000000000006 /* WorkView+InspectorRails.swift */,
+				D70800000000000000000005 /* VisualWorkbenchStage.swift */,
+				D70800000000000000000006 /* WorkMemoryInspector.swift */,
 				D70800000000000000000007 /* ModelSettingsView+GrokBot.swift */,
 				D70700000000000000000002 /* BeagleCockpitShellChrome.swift */,
 				D70700000000000000000003 /* VisualEvidenceCaptureView.swift */,
@@ -515,19 +523,19 @@
 				F96E1A662D877979794235C0 /* BeagleInputBar.swift */,
 				88F68F6456B64893491C1B93 /* BeagleSurface.swift */,
 				BEAF00040000000000000101 /* BeagleSurface+ExocortexHome.swift */,
-				BEAF00040000000000000102 /* BeagleSurface+LivingHome.swift */,
-				BEAF00040000000000000103 /* BeagleSurface+MemoryLens.swift */,
-				BEAF00040000000000000104 /* BeagleSurface+MemoryLensTabs.swift */,
-				BEAF00040000000000000105 /* BeagleSurface+MemoryLensComponents.swift */,
+				BEAF00040000000000000102 /* LivingHomeComponents.swift */,
+				BEAF00040000000000000103 /* MemoryLensSheet.swift */,
+				BEAF00040000000000000104 /* MemoryLensSheet+Tabs.swift */,
+				BEAF00040000000000000105 /* MemoryLensComponents.swift */,
 				BEAF00040000000000000106 /* WorkView+WorkbenchActions.swift */,
-				BEAF00040000000000000107 /* WorkView+AgentDeck.swift */,
-				BEAF00040000000000000108 /* WorkView+VisualCanvas.swift */,
-				BEAF00040000000000000109 /* WorkView+RendererBakeOff.swift */,
-				BEAF0004000000000000010A /* WorkView+PaperWorkbench.swift */,
+				BEAF00040000000000000107 /* AgentConsoleView.swift */,
+				BEAF00040000000000000108 /* VisualWorkCanvas.swift */,
+				BEAF00040000000000000109 /* RendererBakeOffSheet.swift */,
+				BEAF0004000000000000010A /* SounioPaperWorkbenchView.swift */,
 				902E0125E6DDA133D4486E04 /* BuildInfo.swift */,
 				189F9DCDE0C15DEF48A24B21 /* ChatBubbleView.swift */,
 				AB312C9D46D9321BC2DD8F95 /* CognitiveBridgeField.swift */,
-				FCFA09876B0976760E929222 /* CognitiveRecall.swift */,
+				FCFA09876B0976760E929222 /* CognitiveRecallView.swift */,
 				D4E5BFBC8407D4C833BA3F95 /* CognitiveStateView.swift */,
 				E19225CC4B80CE9408A68022 /* ControlRoomView.swift */,
 				639809058407AA2A7F31CBFA /* ConversationView.swift */,
@@ -544,7 +552,7 @@
 				BEAF00050000000000000109 /* GoDeepView+Export.swift */,
 				EECE76875D595132E400D65E /* HeatmapView.swift */,
 				5ECF1AC75B06BC72D2CE2B88 /* HPCDashboardView.swift */,
-				A08540D355E6437F5F11ED49 /* JournalingSuggestionsView.swift */,
+				A08540D355E6437F5F11ED49 /* JournalingSuggestionsCard.swift */,
 				365A4A4180DF64759923830A /* LiveActivityManager.swift */,
 				D2CE724AEFED517CAC6C94C0 /* LorenzAttractorView.swift */,
 				D93ABC6EEEFA5327B2B528AC /* MemoryLensDetailView.swift */,
@@ -572,6 +580,8 @@
 				A461CBFA30B88A1300297321 /* VisualEvidenceLocalAnalyzer.swift */,
 				A461CBFC30B88A9A00297321 /* MemorySearchEntity.swift */,
 				A461CC4930BBB4F300297321 /* BeagleSurface+Presence.swift */,
+				A403755330BECCFF00043592 /* ResearchRunSearchEntity.swift */,
+				A403755530BECD6A00043592 /* CognitiveRecallModels.swift */,
 			);
 			name = BeagleCockpit;
 			path = BeagleSuite/Sources/BeagleCockpit;
@@ -601,7 +611,7 @@
 		2BA5F99901AB683C69032C1D /* Splat */ = {
 			isa = PBXGroup;
 			children = (
-				ED8D2C606B61A2AE04D24FCA /* Constants.swift */,
+				ED8D2C606B61A2AE04D24FCA /* SplatConstants.swift */,
 				4CE1683D1192E8680C94F682 /* MatrixMathUtil.swift */,
 				33C43E52CFE080A1A53483E0 /* MetalKitSceneRenderer.swift */,
 				079902F8466F54216CFC4A97 /* MetalKitSceneView.swift */,
@@ -648,6 +658,8 @@
 				0F5D747E9BE19D4C2DAFD1E6 /* BeagleWatchApp.swift */,
 				A461CBF730B8892B00297321 /* Localizable.xcstrings */,
 				A461CC0930B88E2B00297321 /* BeagleWatch-InfoPlist.xcstrings */,
+				A403755730BECD9D00043592 /* WatchRootView.swift */,
+				A403755930BECD9D00043592 /* HRVMonitor.swift */,
 			);
 			name = BeagleWatch;
 			path = BeagleSuite/Sources/BeagleWatch;
@@ -754,7 +766,7 @@
 		F63D95C7A2B8A378076B12FC /* BeagleWidgets */ = {
 			isa = PBXGroup;
 			children = (
-				4401C1953E5FC67C66F29E96 /* BeagleWidgets.swift */,
+				4401C1953E5FC67C66F29E96 /* BeagleWidgetsBundle.swift */,
 				BEAF00060000000000000004 /* ClusterWidgets.swift */,
 				BEAF00060000000000000005 /* MorningBriefingWidget.swift */,
 				BEAF00060000000000000006 /* FlowAndQuickActionWidgets.swift */,
@@ -1100,7 +1112,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A403755830BECD9D00043592 /* WatchRootView.swift in Sources */,
 				00F812AB7229A6E94A452495 /* BeagleWatchApp.swift in Sources */,
+				A403755A30BECD9D00043592 /* HRVMonitor.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1111,21 +1125,23 @@
 				951D9C072CAFC68FA6BAE300 /* AgentActivityView.swift in Sources */,
 				5C9E692155B7BB186AD319CD /* AgentSessionView.swift in Sources */,
 				BEAF00050000000000000001 /* AgentSessionView+Chrome.swift in Sources */,
+				A403755430BECCFF00043592 /* ResearchRunSearchEntity.swift in Sources */,
 				BEAF00050000000000000002 /* AgentSessionView+Lifecycle.swift in Sources */,
 				BEAF00050000000000000003 /* AgentSessionView+Presentation.swift in Sources */,
-				029E94DF2B6FD3EFABFAF744 /* AgoraDetailView.swift in Sources */,
+				029E94DF2B6FD3EFABFAF744 /* NowDetailView.swift in Sources */,
+				A403755630BECD6A00043592 /* CognitiveRecallModels.swift in Sources */,
 				9E87B243B252D1D9E4FF3478 /* AuroraPresence.swift in Sources */,
 				BA11A0000000000000000002 /* PrimordialPresence.swift in Sources */,
 				2506AE1D807F002678049438 /* BeagleAppIntents.swift in Sources */,
 				B29E7F8F8148C1AF28D130D0 /* BeagleCockpitApp.swift in Sources */,
 				D70700000000000000000011 /* BeagleCockpitRootView.swift in Sources */,
-				D70800000000000000000011 /* CognitiveRecall+Components.swift in Sources */,
+				D70800000000000000000011 /* CognitiveRecallComponents.swift in Sources */,
 				D70800000000000000000012 /* ModelSettingsView+CatalogAndStatus.swift in Sources */,
 				D70800000000000000000013 /* BeagleSurface+HomeMetrics.swift in Sources */,
 				D70800000000000000000014 /* SpeechRecognizer+Engines.swift in Sources */,
-				D70800000000000000000015 /* WorkView+VisualStage.swift in Sources */,
+				D70800000000000000000015 /* VisualWorkbenchStage.swift in Sources */,
 				A461CC4A30BBB4F300297321 /* BeagleSurface+Presence.swift in Sources */,
-				D70800000000000000000016 /* WorkView+InspectorRails.swift in Sources */,
+				D70800000000000000000016 /* WorkMemoryInspector.swift in Sources */,
 				D70800000000000000000017 /* ModelSettingsView+GrokBot.swift in Sources */,
 				D70700000000000000000012 /* BeagleCockpitShellChrome.swift in Sources */,
 				D70700000000000000000013 /* VisualEvidenceCaptureView.swift in Sources */,
@@ -1135,15 +1151,15 @@
 				812A510B2CB1DD41E687C600 /* BeagleSplatView.swift in Sources */,
 				8003CBD314227378F652535A /* BeagleSurface.swift in Sources */,
 				BEAF00040000000000000001 /* BeagleSurface+ExocortexHome.swift in Sources */,
-				BEAF00040000000000000002 /* BeagleSurface+LivingHome.swift in Sources */,
-				BEAF00040000000000000003 /* BeagleSurface+MemoryLens.swift in Sources */,
-				BEAF00040000000000000004 /* BeagleSurface+MemoryLensTabs.swift in Sources */,
-				BEAF00040000000000000005 /* BeagleSurface+MemoryLensComponents.swift in Sources */,
+				BEAF00040000000000000002 /* LivingHomeComponents.swift in Sources */,
+				BEAF00040000000000000003 /* MemoryLensSheet.swift in Sources */,
+				BEAF00040000000000000004 /* MemoryLensSheet+Tabs.swift in Sources */,
+				BEAF00040000000000000005 /* MemoryLensComponents.swift in Sources */,
 				BEAF00040000000000000006 /* WorkView+WorkbenchActions.swift in Sources */,
-				BEAF00040000000000000007 /* WorkView+AgentDeck.swift in Sources */,
-				BEAF00040000000000000008 /* WorkView+VisualCanvas.swift in Sources */,
-				BEAF00040000000000000009 /* WorkView+RendererBakeOff.swift in Sources */,
-				BEAF0004000000000000000A /* WorkView+PaperWorkbench.swift in Sources */,
+				BEAF00040000000000000007 /* AgentConsoleView.swift in Sources */,
+				BEAF00040000000000000008 /* VisualWorkCanvas.swift in Sources */,
+				BEAF00040000000000000009 /* RendererBakeOffSheet.swift in Sources */,
+				BEAF0004000000000000000A /* SounioPaperWorkbenchView.swift in Sources */,
 				A7BD9C0296F6BFB68F473BAB /* BodyStory.swift in Sources */,
 				A461CBFB30B88A1300297321 /* VisualEvidenceLocalAnalyzer.swift in Sources */,
 				E7D7E3A1DBEE70B042E893B4 /* BuildInfo.swift in Sources */,
@@ -1156,10 +1172,10 @@
 				BEAF00050000000000000006 /* ChatScreen+Sheets.swift in Sources */,
 				A461CBFD30B88A9A00297321 /* MemorySearchEntity.swift in Sources */,
 				459A916447C162277C0E2299 /* CognitiveBridgeField.swift in Sources */,
-				940357316D6ABA1C8BB85DF3 /* CognitiveRecall.swift in Sources */,
+				940357316D6ABA1C8BB85DF3 /* CognitiveRecallView.swift in Sources */,
 				39966D4FD11EC8661B54479D /* CognitiveStateView.swift in Sources */,
 				3C42D18C89653C9A9F988679 /* CompanionPresence.swift in Sources */,
-				742ABE528AA4B9ED1469FF13 /* Constants.swift in Sources */,
+				742ABE528AA4B9ED1469FF13 /* SplatConstants.swift in Sources */,
 				DC905A79099605C79BAFCD31 /* ControlRoomView.swift in Sources */,
 				E73BE34C11A09D57EE250508 /* ConversationView.swift in Sources */,
 				C27DD84313C1C873498CA053 /* DailySynthesisView.swift in Sources */,
@@ -1175,7 +1191,7 @@
 				BEAF00050000000000000009 /* GoDeepView+Export.swift in Sources */,
 				AFF447F376A1DA08356C28E0 /* HPCDashboardView.swift in Sources */,
 				BF0742CD0ABD9D8AD53DE9D6 /* HeatmapView.swift in Sources */,
-				06BB7ABD02B36D11C5057D62 /* JournalingSuggestionsView.swift in Sources */,
+				06BB7ABD02B36D11C5057D62 /* JournalingSuggestionsCard.swift in Sources */,
 				BD8DE849A86BAFDCE1CAC86B /* LiveActivityManager.swift in Sources */,
 				8074F587452ECB33D0DAEA08 /* LorenzAttractorView.swift in Sources */,
 				88C136823E49CE00F3BACA50 /* MatrixMathUtil.swift in Sources */,
@@ -1216,7 +1232,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				BD252AA03538ED12C4AFE5D7 /* BeagleWidgets.swift in Sources */,
+				BD252AA03538ED12C4AFE5D7 /* BeagleWidgetsBundle.swift in Sources */,
 				BEAF00060000000000000104 /* ClusterWidgets.swift in Sources */,
 				BEAF00060000000000000105 /* MorningBriefingWidget.swift in Sources */,
 				BEAF00060000000000000106 /* FlowAndQuickActionWidgets.swift in Sources */,

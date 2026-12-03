@@ -15,7 +15,7 @@ extension ConversationStore {
     // MARK: - GPT-Live (`gpt-live-1.1`) Full-Duplex Bubbles & Client Delegation (MoE + Bula + MCP)
 
     public enum DeepVoiceDelegationKind: String, Sendable, Equatable {
-        case modoFundo = "modo_fundo"
+        case deepMode = "modo_fundo"
         case rosalindBio = "rosalind_bio"
         case morningSynthesis = "morning_synthesis"
     }
@@ -42,7 +42,7 @@ extension ConversationStore {
             || lower.contains("pesquisa profunda")
             || lower.contains("go deeper")
             || lower.contains("mesa redonda") {
-            return .modoFundo
+            return .deepMode
         }
 
         if lower.contains("rosalind")
@@ -208,7 +208,7 @@ extension ConversationStore {
                     executedTools: ["daily_briefing_launch"]
                 )
 
-            case .modoFundo, .rosalindBio:
+            case .deepMode, .rosalindBio:
                 let lenses: Set<GoDeepModality> = (deepKind == .rosalindBio)
                     ? [.rosalindBio, .astraDeep]
                     : [.astraDeep, .rosalindBio, .swarmConsensus, .causalExtract]
@@ -383,9 +383,9 @@ extension ConversationStore {
         )
 
         var backgroundFacts: String? = nil
-        if let bula = BulaStore.shared.consulta(queryText) {
+        if let drugInsert = DrugInsertStore.shared.queryDrugInsert(queryText) {
             backgroundFacts = OpenAILiveProtocol.truncateForLiveAppend(
-                "Referência de bula verificada (\(bula.nomePT) / \(bula.generico), \(bula.citacao)): \(String(bula.texto.prefix(900)))",
+                "Referência de bula verificada (\(drugInsert.portugueseName) / \(drugInsert.genericName), \(drugInsert.citation)): \(String(drugInsert.text.prefix(900)))",
                 maxChars: 1_200
             )
         }

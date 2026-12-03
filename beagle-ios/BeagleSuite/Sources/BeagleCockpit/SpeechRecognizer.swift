@@ -66,12 +66,12 @@ final class SpeechRecognizer {
     /// primary input, every sentence would become prosody inference about his state, which
     /// collides with the companion design's invariant 4 ("emotion reacts, never diagnoses")
     /// and with the anti-creepy `explicit_session_only` policy the code already declares.
-    /// Ritmo e pausa do ÚLTIMO turno falado — o sinal de tom que viaja COM a
-    /// mensagem, sem áudio. Zerado no cancelamento junto do resto.
+    /// Speaking rate and pause ratio of the LAST spoken turn — the tone signal that
+    /// travels WITH the message, without audio. Cleared on cancellation along with the rest.
     ///
-    /// Vai pelo turno e não pelo digest do Physiome porque o digest é média do
-    /// dia: para tom, o que importa é como ESTA frase saiu.
-    private(set) var sinalDoUltimoTurno: (wpm: Double?, pausa: Double)?
+    /// Travels per turn rather than through the Physiome digest because the digest is a
+    /// daily average: for tone, what matters is how THIS sentence came out.
+    private(set) var lastTurnSignal: (wpm: Double?, pauseRatio: Double)?
 
     var uploadsAcoustics: Bool = true
 
@@ -177,7 +177,7 @@ final class SpeechRecognizer {
     /// utterance he explicitly discarded is exactly the behaviour the cancel gesture promises
     /// not to have.
     func cancelRecording() {
-        sinalDoUltimoTurno = nil
+        lastTurnSignal = nil
         audioWindows.removeAll()
         recordingStartedAt = nil
         teardownCapture()
@@ -212,7 +212,7 @@ final class SpeechRecognizer {
         //
         // O áudio segue descartado aqui, nos dois caminhos.
         guard !audioWindows.isEmpty else { audioWindows.removeAll(); return }
-        let vaiParaPhysiome = uploadsAcoustics
+        let uploadsToPhysiome = uploadsAcoustics
         let windows = audioWindows
         audioWindows.removeAll()
         let turnDuration = recordingStartedAt.map { Date().timeIntervalSince($0) } ?? 0
@@ -228,9 +228,9 @@ final class SpeechRecognizer {
                 turnDurationSeconds: turnDuration
             )
             await MainActor.run { [weak self] in
-                self?.sinalDoUltimoTurno = (wpm: summary.speechRateWpm, pausa: summary.pauseRatio)
+                self?.lastTurnSignal = (wpm: summary.speechRateWpm, pauseRatio: summary.pauseRatio)
             }
-            guard vaiParaPhysiome else { return }
+            guard uploadsToPhysiome else { return }
             let now = ISO8601DateFormatter()
             now.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             let ts = now.string(from: Date())
