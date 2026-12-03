@@ -61,7 +61,7 @@ extension ConversationStore {
 
         // Turns that fell to the floor are presence, not his words — keep them out of the
         // history the next model sees, or it learns to repeat (or answer) the canned phrase.
-        let recentWindow = Array(messages.suffix(60)).filter { PisoLocal.motivo(daFonte: $0.source) == nil }
+        let recentWindow = Array(messages.suffix(60)).filter { LocalFloor.reason(fromSource: $0.source) == nil }
         // Keep full base64 pixels on up to the 2 most recent historical visual turns so follow-up questions
         // ("e ali no canto?", "compara com a foto anterior") see real pixels without bloating 60 turns.
         let recentVisualIds = Set(
@@ -219,7 +219,7 @@ extension ConversationStore {
                 currentSky: currentSky,
                 flowState: flowState,
                 sleepQuality01: sleepQuality01,
-                voiceTone: sinalDeVozDoTurno,
+                voiceTone: turnVoiceSignal,
                 lastContactAt: previousContact,
                 rollingSummary: currentRollingSummary(),
                 recentThreadDigest: recentCrossThreadDigest(),
@@ -370,7 +370,7 @@ extension ConversationStore {
             content: text,
             occurredAt: userMessage.timestamp
         )
-        let chaoDoServidor = PisoLocal.MarcaDoChao()
+        let serverFloor = LocalFloor.FloorMarker()
         let stream = client.chatStream(
             prompt: contextualPrompt,
             system: clusterSystemInstruction,
@@ -384,7 +384,7 @@ extension ConversationStore {
             lastContactAt: previousContact,
             history: history,
             hrvMs: physioSummary?.hrvMs,
-            voiceWpm: sinalDeVozDoTurno?.wpm, voicePausa: sinalDeVozDoTurno?.pausa,
+            voiceWpm: turnVoiceSignal?.wpm, voicePauseRatio: turnVoiceSignal?.pauseRatio,
             readiness: physioSummary?.readiness.rawValue,
             sleepHours: physioSummary?.sleepHours,
             kp: currentSky?.kp, dst: currentSky?.dst,
@@ -416,7 +416,7 @@ extension ConversationStore {
             // Chão do servidor: o `done` chega antes do fim do stream, então a marca já
             // está posta quando o laço abaixo termina.
             onDone: { model, degraded in
-                if PisoLocal.ehChaoDoServidor(model: model, degraded: degraded) { chaoDoServidor.marcar() }
+                if LocalFloor.isServerFloor(model: model, degraded: degraded) { serverFloor.mark() }
             }
         )
 
@@ -463,14 +463,14 @@ extension ConversationStore {
                 // esta é sempre a última parada antes da bolha.
                 let limpo = stripReasoning(streamedText)
                 messages[idx].isStreaming = false
-                if PisoLocal.ehFala(limpo) {
+                if LocalFloor.isValidSpeech(limpo) {
                     messages[idx].content = limpo
                     // A frase do chão do servidor é texto válido no canal; só a marca muda.
-                    messages[idx].source = chaoDoServidor.marcado ? PisoLocal.fonte(.servidorMudo) : "cloud-stream"
+                    messages[idx].source = serverFloor.isMarked ? LocalFloor.sourceTag(.serverSilent) : "cloud-stream"
                 } else {
-                    let motivo = PisoLocal.motivo(de: streamErr, temRede: NetworkMonitor.shared.isOnline)
-                    messages[idx].content = PisoLocal.frase(motivo)
-                    messages[idx].source = PisoLocal.fonte(motivo)
+                    let reason = LocalFloor.reason(for: streamErr, isOnline: NetworkMonitor.shared.isOnline)
+                    messages[idx].content = LocalFloor.fallbackMessage(reason)
+                    messages[idx].source = LocalFloor.sourceTag(reason)
                 }
                 persist(message: messages[idx])
                 onCompanionTurnEnd?(messages[idx].content)
@@ -516,7 +516,7 @@ extension ConversationStore {
             lastContactAt: previousContact,
             history: history,
             hrvMs: physioSummary?.hrvMs,
-            voiceWpm: sinalDeVozDoTurno?.wpm, voicePausa: sinalDeVozDoTurno?.pausa,
+            voiceWpm: turnVoiceSignal?.wpm, voicePauseRatio: turnVoiceSignal?.pauseRatio,
             readiness: physioSummary?.readiness.rawValue,
             sleepHours: physioSummary?.sleepHours,
             kp: currentSky?.kp, dst: currentSky?.dst,
@@ -533,8 +533,8 @@ extension ConversationStore {
                 messages[idx].model = response.model
                 messages[idx].tokensUsed = response.tokensUsed
                 // `ChatResponse` não decodifica `degraded`; todo chão do /chat traz model "floor".
-                messages[idx].source = PisoLocal.ehChaoDoServidor(model: response.model, degraded: nil)
-                    ? PisoLocal.fonte(.servidorMudo) : response.source
+                messages[idx].source = LocalFloor.isServerFloor(model: response.model, degraded: nil)
+                    ? LocalFloor.sourceTag(.serverSilent) : response.source
                 messages[idx].agentKind = response.agentKind
                 messages[idx].sessionId = response.sessionId
                 messages[idx].podName = response.podName
@@ -557,9 +557,9 @@ extension ConversationStore {
                 // O CHÃO DO APARELHO. O chão do servidor não cobre servidor
                 // inalcançável — foi exatamente o que aconteceu em 07-ago, e o
                 // que sobrava aqui era a mensagem crua do erro virando fala.
-                let motivo = PisoLocal.motivo(de: streamErr, temRede: NetworkMonitor.shared.isOnline)
-                messages[idx].content = PisoLocal.frase(motivo)
-                messages[idx].source = PisoLocal.fonte(motivo)
+                let reason = LocalFloor.reason(for: streamErr, isOnline: NetworkMonitor.shared.isOnline)
+                messages[idx].content = LocalFloor.fallbackMessage(reason)
+                messages[idx].source = LocalFloor.sourceTag(reason)
                 messages[idx].isStreaming = false
                 persist(message: messages[idx])
                 onCompanionTurnEnd?(nil)

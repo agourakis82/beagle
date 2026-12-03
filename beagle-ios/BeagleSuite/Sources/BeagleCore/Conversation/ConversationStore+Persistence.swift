@@ -128,7 +128,7 @@ extension ConversationStore {
                     sortBy: [SortDescriptor(\PersistedMessage.sentAt, order: .reverse)]
                 )
                 if let fetched = try? ctx.fetch(md) {
-                    let recentMsgs = fetched.filter { PisoLocal.motivo(daFonte: $0.source) == nil }.prefix(2)
+                    let recentMsgs = fetched.filter { LocalFloor.reason(fromSource: $0.source) == nil }.prefix(2)
                     if !recentMsgs.isEmpty {
                         let snippet = recentMsgs.reversed().map { "\($0.role == "user" ? "D" : "B"): \(String($0.content.prefix(110)))" }.joined(separator: " / ")
                         lines.append("• [\(conv.displayTitle)]: \(snippet)")
@@ -172,7 +172,7 @@ extension ConversationStore {
         from messages: S
     ) -> [(role: String, content: String)] where S.Element == ChatMessage {
         messages
-            .filter { PisoLocal.motivo(daFonte: $0.source) == nil }
+            .filter { LocalFloor.reason(fromSource: $0.source) == nil }
             .map { (role: $0.role == .user ? "user" : "assistant", content: $0.content) }
     }
 
@@ -439,8 +439,8 @@ extension ConversationStore {
         // A frase do chão (local ou do servidor) não é fala dele. A fala do usuário é real e
         // segue para a espinha; no lugar da resposta vai um marcador explícito, nunca a frase
         // de presença — senão ela vira "o que ele disse" na memória e nos resumos.
-        let quedaDoTurno = PisoLocal.motivo(daFonte: assistant.source)
-        let assistantText = quedaDoTurno.map { "[sem resposta — \(PisoLocal.rotulo($0))]" }
+        let floorReason = LocalFloor.reason(fromSource: assistant.source)
+        let assistantText = floorReason.map { "[sem resposta — \(LocalFloor.label($0))]" }
             ?? assistant.content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !userText.isEmpty, !assistantText.isEmpty else { return }
 
@@ -503,7 +503,7 @@ extension ConversationStore {
         }
 
         // A troca inteira (import assistido + resumo episódico) só vale quando houve fala.
-        guard quedaDoTurno == nil else { return }
+        guard floorReason == nil else { return }
 
         var memoryUser = user
         memoryUser.content = userText

@@ -23,7 +23,7 @@ extension ChatScreen {
         case .goDeep(let prompt):
             GoDeepView(store: composerGoDeepStore, prompt: prompt)
         case .arrival:
-            ArrivalReadingSheet(text: chegada.textoParaLeitura)
+            ArrivalReadingSheet(text: arrival.readingText)
         #if os(iOS)
         case .camera:
             CameraImagePicker { image in

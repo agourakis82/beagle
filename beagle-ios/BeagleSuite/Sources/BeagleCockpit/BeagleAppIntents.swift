@@ -34,16 +34,16 @@ struct AskBeagleIntent: AppIntent {
 
         // 1. Contexto clínico local (Bula FDA + PCDT SUS) + links/DOIs/PMIDs + memória GraphRAG++
         var groundedParts: [String] = []
-        if let bula = BulaStore.shared.consulta(trimmed) {
+        if let drugInsert = DrugInsertStore.shared.queryDrugInsert(trimmed) {
             groundedParts.append(
-                "## Bula em cache (\(bula.nomePT) / \(bula.generico) — \(bula.citacao))\n"
-                + String(bula.texto.prefix(2_400))
+                "## Bula em cache (\(drugInsert.portugueseName) / \(drugInsert.genericName) — \(drugInsert.citation))\n"
+                + String(drugInsert.text.prefix(2_400))
             )
         }
-        let pcdtList = BulaStore.shared.consultaPCDT(trimmed)
+        let pcdtList = DrugInsertStore.shared.queryClinicalProtocols(trimmed)
         if !pcdtList.isEmpty {
             let pcdtExcerpt = pcdtList.prefix(2)
-                .map { "\($0.citacao):\n\(String($0.texto.prefix(1_600)))" }
+                .map { "\($0.citation):\n\(String($0.text.prefix(1_600)))" }
                 .joined(separator: "\n\n")
             groundedParts.append("## PCDT SUS em cache\n" + pcdtExcerpt)
         }
@@ -148,7 +148,7 @@ struct AskBeagleIntent: AppIntent {
             ))
         }
 
-        let spokenClean = CompanionVoice.prepararTextoParaFala(rawAnswer)
+        let spokenClean = CompanionVoice.sanitizeTextForSpeech(rawAnswer)
         let dialogText = spokenClean.isEmpty ? String(rawAnswer.prefix(600)) : String(spokenClean.prefix(800))
         return .result(value: rawAnswer, dialog: IntentDialog(stringLiteral: dialogText))
     }
@@ -174,7 +174,7 @@ struct StartBeagleVoiceIntent: AppIntent {
 
 // MARK: - 3. Consultar Bula / Protocolo SUS (Offline-First)
 
-struct ConsultBulaIntent: AppIntent {
+struct ConsultDrugInsertIntent: AppIntent {
     static let title: LocalizedStringResource = "Consultar Bula ou Protocolo SUS"
     static let description: IntentDescription = IntentDescription(
         "Consulta instantaneamente bulas aprovadas e Protocolos Clínicos (PCDT SUS) no banco local offline do Beagle."
@@ -195,19 +195,19 @@ struct ConsultBulaIntent: AppIntent {
         }
 
         var parts: [String] = []
-        if let bula = BulaStore.shared.consulta(trimmed) {
-            parts.append("\(bula.nomePT) (\(bula.generico)) — \(bula.citacao): \(String(bula.texto.prefix(700)))")
+        if let drugInsert = DrugInsertStore.shared.queryDrugInsert(trimmed) {
+            parts.append("\(drugInsert.portugueseName) (\(drugInsert.genericName)) — \(drugInsert.citation): \(String(drugInsert.text.prefix(700)))")
         }
-        let pcdt = BulaStore.shared.consultaPCDT(trimmed)
+        let pcdt = DrugInsertStore.shared.queryClinicalProtocols(trimmed)
         if let firstPCDT = pcdt.first {
-            parts.append("Protocolo SUS (\(firstPCDT.citacao)): \(String(firstPCDT.texto.prefix(650)))")
+            parts.append("Protocolo SUS (\(firstPCDT.citation)): \(String(firstPCDT.text.prefix(650)))")
         }
 
         if parts.isEmpty {
             let online = await MainActor.run { NetworkMonitor.shared.isOnline }
             if online {
                 let pubmed = await ScienceAndWebBridge.shared.searchPubMed(query: trimmed, maxResults: 2)
-                let clean = CompanionVoice.prepararTextoParaFala(pubmed)
+                let clean = CompanionVoice.sanitizeTextForSpeech(pubmed)
                 let spoken = String((clean.isEmpty ? pubmed : clean).prefix(700))
                 return .result(value: pubmed, dialog: IntentDialog(stringLiteral: spoken))
             }
@@ -216,7 +216,7 @@ struct ConsultBulaIntent: AppIntent {
         }
 
         let fullText = parts.joined(separator: "\n\n")
-        let spoken = String(CompanionVoice.prepararTextoParaFala(fullText).prefix(750))
+        let spoken = String(CompanionVoice.sanitizeTextForSpeech(fullText).prefix(750))
         return .result(value: fullText, dialog: IntentDialog(stringLiteral: spoken.isEmpty ? fullText : spoken))
     }
 }
@@ -244,7 +244,7 @@ struct CaptureThoughtIntent: AppIntent {
                 source: "siri",
                 refinedText: refined
             )
-            let spoken = CompanionVoice.prepararTextoParaFala(refined)
+            let spoken = CompanionVoice.sanitizeTextForSpeech(refined)
             return .result(dialog: IntentDialog(stringLiteral: "Guardado na memória: \(spoken.isEmpty ? refined : spoken)"))
         }
 
@@ -373,7 +373,7 @@ struct MorningBriefingIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
         if let cached = DailyBriefingBuilder.cachedTodaySynthesis() {
-            let spoken = CompanionVoice.prepararTextoParaFala(cached)
+            let spoken = CompanionVoice.sanitizeTextForSpeech(cached)
             let dialogText = String((spoken.isEmpty ? cached : spoken).prefix(850))
             return .result(value: cached, dialog: IntentDialog(stringLiteral: dialogText))
         }
@@ -393,7 +393,7 @@ struct MorningBriefingIntent: AppIntent {
             projectSlug: "sounio"
         ), !generated.isEmpty {
             DailyBriefingBuilder.saveTodaySynthesis(generated, context: ctx)
-            let spoken = CompanionVoice.prepararTextoParaFala(generated)
+            let spoken = CompanionVoice.sanitizeTextForSpeech(generated)
             let dialogText = String((spoken.isEmpty ? generated : spoken).prefix(850))
             return .result(value: generated, dialog: IntentDialog(stringLiteral: dialogText))
         }
@@ -405,7 +405,7 @@ struct MorningBriefingIntent: AppIntent {
 
 // MARK: - 9. Abrir Modo Fundo Diretamente (Siri / Botão de Ação / Spotlight)
 
-struct OpenModoFundoIntent: AppIntent {
+struct OpenDeepModeIntent: AppIntent {
     static let title: LocalizedStringResource = "Abrir Modo Fundo no Beagle"
     static let description: IntentDescription = IntentDescription(
         "Abre diretamente a sala do Modo Fundo (GPT-6.2 Astra xhigh + GPT-Rosalind Bio/PBPK + Enxame + Causal)."
@@ -492,7 +492,7 @@ struct BeagleShortcutsProvider: AppShortcutsProvider {
             systemImageName: "sun.horizon.fill"
         )
         AppShortcut(
-            intent: OpenModoFundoIntent(),
+            intent: OpenDeepModeIntent(),
             phrases: [
                 "Abrir Modo Fundo no \(.applicationName)",
                 "Modo Fundo no \(.applicationName)",
@@ -522,7 +522,7 @@ struct BeagleShortcutsProvider: AppShortcutsProvider {
             systemImageName: "bolt.horizontal.circle.fill"
         )
         AppShortcut(
-            intent: ConsultBulaIntent(),
+            intent: ConsultDrugInsertIntent(),
             phrases: [
                 "Consultar bula no \(.applicationName)",
                 "Protocolo SUS no \(.applicationName)",

@@ -40,9 +40,9 @@ final class ProceduralSplatController: @unchecked Sendable {
         let centers: [SIMD3<Float>] = (0..<3).map { i in
             let angle = Float(i) * (2 * .pi / 3)
             return SIMD3(
-                cos(angle) * Constants.proceduralCubeDistance,
+                cos(angle) * SplatConstants.proceduralCubeDistance,
                 0,
-                sin(angle) * Constants.proceduralCubeDistance
+                sin(angle) * SplatConstants.proceduralCubeDistance
             )
         }
 
@@ -50,11 +50,11 @@ final class ProceduralSplatController: @unchecked Sendable {
         var allChunks: [[SplatChunk]] = []
         for colorIndex in 0..<3 {
             var lodChunks: [SplatChunk] = []
-            for gridSize in Constants.proceduralCubeGridSizes {
+            for gridSize in SplatConstants.proceduralCubeGridSizes {
                 let chunk = try Self.generateCubeChunk(
                     device: device,
                     center: centers[colorIndex],
-                    size: Constants.proceduralCubeSize,
+                    size: SplatConstants.proceduralCubeSize,
                     gridSize: gridSize,
                     color: Self.colors[colorIndex]
                 )
@@ -83,7 +83,7 @@ final class ProceduralSplatController: @unchecked Sendable {
     ) throws -> SplatChunk {
         let count = gridSize * gridSize * gridSize
         let spacing = size / Float(gridSize)
-        let splatScale = spacing * Constants.proceduralCubeSplatRelativeRadius
+        let splatScale = spacing * SplatConstants.proceduralCubeSplatRelativeRadius
         let halfSize = size / 2
 
         var points: [SplatPoint] = []
@@ -138,7 +138,7 @@ final class ProceduralSplatController: @unchecked Sendable {
             }
             self.activeChunkIDs[colorIndex] = newID
 
-            try? await Task.sleep(for: .seconds(Constants.proceduralCubeSwapDelay))
+            try? await Task.sleep(for: .seconds(SplatConstants.proceduralCubeSwapDelay))
 
             // Advance to next step
             self.cycleStep = (self.cycleStep + 1) % 9

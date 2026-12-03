@@ -416,8 +416,8 @@ public final class PhysioStore {
 
             let stateOfMindValence = await queryStateOfMind()
             // The `## Agora` affect/heart lines: his own logged State of Mind (with labels and
-            // time) and the latest heart-rate sample. AfetoAoVivo applies recency at send time.
-            AfetoAoVivo.definir(await queryAfetoDoMomento())
+            // time) and the latest heart-rate sample. LiveAffect applies recency at send time.
+            LiveAffect.set(await queryMomentAffect())
 
             cognitivePosture = CognitivePosture(
                 hrv: hrv?.value,

@@ -398,7 +398,7 @@ public final class AppleDeviceToolsBridge: @unchecked Sendable {
     // MARK: - Clinical Bula & PCDT Lookup
 
     public func lookupBulaAndPCDT(drugOrCondition: String, clinicalQuestion: String) -> String {
-        guard BulaStore.shared.disponivel else {
+        guard DrugInsertStore.shared.isAvailable else {
             return "Banco SQLite offline de bulas/PCDT não está disponível neste bundle."
         }
         let combined = [drugOrCondition, clinicalQuestion]
@@ -408,22 +408,23 @@ public final class AppleDeviceToolsBridge: @unchecked Sendable {
             return "Informe 'drug_or_condition' para consultar a bula ou o PCDT."
         }
 
-        let bula = BulaStore.shared.consulta(combined) ?? BulaStore.shared.consulta(drugOrCondition)
-        let pcdts = BulaStore.shared.consultaPCDTDireta(combined, limite: 3)
+        let drugInsert = DrugInsertStore.shared.queryDrugInsert(combined)
+            ?? DrugInsertStore.shared.queryDrugInsert(drugOrCondition)
+        let protocols = DrugInsertStore.shared.queryClinicalProtocolsDirect(combined, limit: 3)
 
         var sections: [String] = []
-        if let bula {
+        if let drugInsert {
             sections.append("""
             ## Bula Oficial Aprovada (VERBATIM — openFDA / DailyMed)
-            Fármaco: \(bula.nomePT) (\(bula.generico))
-            Citação: \(bula.citacao)
+            Fármaco: \(drugInsert.portugueseName) (\(drugInsert.genericName))
+            Citação: \(drugInsert.citation)
 
-            \(bula.texto)
+            \(drugInsert.text)
             """)
         }
-        if !pcdts.isEmpty {
-            let rendered = pcdts.map { item in
-                "Citação: \(item.citacao)\n\(item.texto)"
+        if !protocols.isEmpty {
+            let rendered = protocols.map { item in
+                "Citação: \(item.citation)\n\(item.text)"
             }.joined(separator: "\n\n---\n\n")
             sections.append("""
             ## Protocolo Clínico e Diretrizes Terapêuticas (VERBATIM — PCDT / Ministério da Saúde)
@@ -432,9 +433,9 @@ public final class AppleDeviceToolsBridge: @unchecked Sendable {
         }
 
         if sections.isEmpty {
-            let similares = BulaStore.shared.buscarFarmacosSemelhantes(drugOrCondition, limite: 8)
-            if !similares.isEmpty {
-                return "Nenhum trecho exato para '\(combined)'. Fármacos próximos disponíveis na base local: \(similares.joined(separator: ", "))."
+            let similarDrugs = DrugInsertStore.shared.suggestSimilarDrugs(drugOrCondition, limit: 8)
+            if !similarDrugs.isEmpty {
+                return "Nenhum trecho exato para '\(combined)'. Fármacos próximos disponíveis na base local: \(similarDrugs.joined(separator: ", "))."
             }
             return "Nenhum trecho de bula ou PCDT encontrado na base local para '\(combined)'. Não extrapole números clínicos sem fonte."
         }

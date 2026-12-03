@@ -131,19 +131,19 @@ public final class CompanionVoice: NSObject {
         }
     }
 
-    public private(set) var buscando: Bool = false
-    public private(set) var buscandoId: String?
-    public private(set) var falandoId: String?
-    public private(set) var motorAtivo: CompanionVoiceActiveBackend?
-    public private(set) var recusa: String?
+    public private(set) var isFetching: Bool = false
+    public private(set) var fetchingId: String?
+    public private(set) var speakingId: String?
+    public private(set) var activeBackend: CompanionVoiceActiveBackend?
+    public private(set) var failureReason: String?
 
-    public var estaAtivo: Bool { buscando || falandoId != nil }
+    public var isActive: Bool { isFetching || speakingId != nil }
 
     private let client: BeagleClient
     private let urlSession: URLSession
     private var speechTask: Task<Void, Never>?
     private var turnGeneration: UInt64 = 0
-    @ObservationIgnored private var audioSessionAtiva: Bool = false
+    @ObservationIgnored private var isAudioSessionActive: Bool = false
 
     #if os(iOS) || os(visionOS) || os(macOS)
     private var player: AVAudioPlayer?
@@ -161,39 +161,39 @@ public final class CompanionVoice: NSObject {
         #endif
     }
 
-    public func estaFalando(_ id: String) -> Bool { falandoId == id }
-    public func estaBuscando(_ id: String) -> Bool { buscando && buscandoId == id }
+    public func isSpeaking(_ id: String) -> Bool { speakingId == id }
+    public func isFetching(_ id: String) -> Bool { isFetching && fetchingId == id }
 
-    // MARK: - Controle Principal
+    // MARK: - Main Control
 
-    /// Vocaliza `texto` usando a cadeia configurada (OpenAI Realtime 2.1 Mini → Cluster → Neural Offline).
-    public func falar(_ texto: String, id: String) async {
-        let limpo = Self.prepararTextoParaFala(texto)
-        guard !limpo.isEmpty else { return }
+    /// Vocalizes `text` using the configured chain (OpenAI Realtime 2.1 Mini → Cluster → Neural Offline).
+    public func speak(_ text: String, id: String) async {
+        let sanitized = Self.sanitizeTextForSpeech(text)
+        guard !sanitized.isEmpty else { return }
 
-        parar()
+        stop()
         turnGeneration &+= 1
         let gen = turnGeneration
-        recusa = nil
-        buscando = true
-        buscandoId = id
+        failureReason = nil
+        isFetching = true
+        fetchingId = id
 
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
-            await self.executarFala(textoLimpo: limpo, id: id, generation: gen)
+            await self.performSpeech(sanitizedText: sanitized, id: id, generation: gen)
         }
         speechTask = task
         await task.value
     }
 
-    public func parar() {
+    public func stop() {
         turnGeneration &+= 1
         speechTask?.cancel()
         speechTask = nil
-        buscando = false
-        buscandoId = nil
-        falandoId = nil
-        motorAtivo = nil
+        isFetching = false
+        fetchingId = nil
+        speakingId = nil
+        activeBackend = nil
 
         #if os(iOS) || os(visionOS) || os(macOS)
         player?.stop()
@@ -211,132 +211,132 @@ public final class CompanionVoice: NSObject {
         }
         #endif
 
-        desativarSessaoDeAudio()
+        deactivateAudioSession()
     }
 
-    // MARK: - Pipeline de Síntese e Reprodução
+    // MARK: - Synthesis & Playback Pipeline
 
-    private func executarFala(textoLimpo: String, id: String, generation: UInt64) async {
+    private func performSpeech(sanitizedText: String, id: String, generation: UInt64) async {
         let pref = Self.enginePreference
         let online = NetworkMonitor.shared.isOnline
         let hasOpenAI = DirectBrainCredentials.hasOpenAI
 
         switch pref {
         case .appleOffline:
-            buscando = false
-            buscandoId = nil
-            await falarComNeuralOffline(textoLimpo, id: id, generation: generation)
+            isFetching = false
+            fetchingId = nil
+            await speakWithOfflineSynthesizer(sanitizedText, id: id, generation: generation)
             return
 
         case .openAI:
             if hasOpenAI && online {
-                if await falarComOpenAITTS(textoLimpo, id: id, generation: generation) { return }
+                if await speakWithOpenAITTS(sanitizedText, id: id, generation: generation) { return }
             }
-            guard estaValido(generation) else { return }
-            buscando = false
-            buscandoId = nil
-            await falarComNeuralOffline(textoLimpo, id: id, generation: generation)
+            guard isCurrentGeneration(generation) else { return }
+            isFetching = false
+            fetchingId = nil
+            await speakWithOfflineSynthesizer(sanitizedText, id: id, generation: generation)
             return
 
         case .cluster:
             if online {
-                if await falarComCluster(textoLimpo, id: id, generation: generation) { return }
-                guard estaValido(generation) else { return }
-                if hasOpenAI, await falarComOpenAITTS(textoLimpo, id: id, generation: generation) { return }
+                if await speakWithCluster(sanitizedText, id: id, generation: generation) { return }
+                guard isCurrentGeneration(generation) else { return }
+                if hasOpenAI, await speakWithOpenAITTS(sanitizedText, id: id, generation: generation) { return }
             }
-            guard estaValido(generation) else { return }
-            buscando = false
-            buscandoId = nil
-            await falarComNeuralOffline(textoLimpo, id: id, generation: generation)
+            guard isCurrentGeneration(generation) else { return }
+            isFetching = false
+            fetchingId = nil
+            await speakWithOfflineSynthesizer(sanitizedText, id: id, generation: generation)
             return
 
         case .auto:
             if hasOpenAI && online {
-                if await falarComOpenAITTS(textoLimpo, id: id, generation: generation) { return }
+                if await speakWithOpenAITTS(sanitizedText, id: id, generation: generation) { return }
             }
-            guard estaValido(generation) else { return }
+            guard isCurrentGeneration(generation) else { return }
             if online {
-                if await falarComCluster(textoLimpo, id: id, generation: generation) { return }
+                if await speakWithCluster(sanitizedText, id: id, generation: generation) { return }
             }
-            guard estaValido(generation) else { return }
-            buscando = false
-            buscandoId = nil
-            await falarComNeuralOffline(textoLimpo, id: id, generation: generation)
+            guard isCurrentGeneration(generation) else { return }
+            isFetching = false
+            fetchingId = nil
+            await speakWithOfflineSynthesizer(sanitizedText, id: id, generation: generation)
         }
     }
 
-    private func estaValido(_ generation: UInt64) -> Bool {
+    private func isCurrentGeneration(_ generation: UInt64) -> Bool {
         !Task.isCancelled && turnGeneration == generation
     }
 
-    private func falarComOpenAITTS(_ texto: String, id: String, generation: UInt64) async -> Bool {
+    private func speakWithOpenAITTS(_ text: String, id: String, generation: UInt64) async -> Bool {
         let apiKey = DirectBrainCredentials.openAIKey
         guard !apiKey.isEmpty else { return false }
-        let blocos = Self.fatiarEmBlocosDeFala(texto, limite: 2400)
-        guard !blocos.isEmpty else { return false }
+        let chunks = Self.chunkTextForSpeech(text, maxLength: 2400)
+        guard !chunks.isEmpty else { return false }
 
         let voice = Self.openAIVoice
-        var proximoFetch: Task<Data?, Never>? = Task { [urlSession] in
-            await Self.requisitarAudioOpenAI(
+        var nextFetch: Task<Data?, Never>? = Task { [urlSession] in
+            await Self.fetchOpenAIAudio(
                 session: urlSession,
                 apiKey: apiKey,
                 voice: voice,
-                texto: blocos[0]
+                text: chunks[0]
             )
         }
 
-        for indice in blocos.indices {
-            guard estaValido(generation) else {
-                proximoFetch?.cancel()
+        for index in chunks.indices {
+            guard isCurrentGeneration(generation) else {
+                nextFetch?.cancel()
                 return true
             }
-            guard let audioAtual = await proximoFetch?.value, !audioAtual.isEmpty else {
-                proximoFetch?.cancel()
-                return indice > 0
+            guard let currentAudio = await nextFetch?.value, !currentAudio.isEmpty else {
+                nextFetch?.cancel()
+                return index > 0
             }
-            guard estaValido(generation) else { return true }
+            guard isCurrentGeneration(generation) else { return true }
 
-            // Pré-carrega o próximo bloco via gpt-realtime-2.1-mini enquanto o atual está tocando
-            if indice + 1 < blocos.count {
-                let proximoTexto = blocos[indice + 1]
-                proximoFetch = Task { [urlSession] in
-                    await Self.requisitarAudioOpenAI(
+            // Pre-fetch the next chunk via gpt-realtime-2.1-mini while the current chunk is playing
+            if index + 1 < chunks.count {
+                let nextText = chunks[index + 1]
+                nextFetch = Task { [urlSession] in
+                    await Self.fetchOpenAIAudio(
                         session: urlSession,
                         apiKey: apiKey,
                         voice: voice,
-                        texto: proximoTexto
+                        text: nextText
                     )
                 }
             } else {
-                proximoFetch = nil
+                nextFetch = nil
             }
 
-            buscando = false
-            buscandoId = nil
-            motorAtivo = .openAI
-            let tocou = await reproduzirDadosDeAudio(audioAtual, id: id, generation: generation)
-            if !tocou {
-                proximoFetch?.cancel()
+            isFetching = false
+            fetchingId = nil
+            activeBackend = .openAI
+            let played = await playAudioData(currentAudio, id: id, generation: generation)
+            if !played {
+                nextFetch?.cancel()
                 return false
             }
         }
 
-        if estaValido(generation) {
-            limparEstadoAoTerminar()
+        if isCurrentGeneration(generation) {
+            clearStateAfterCompletion()
         }
         return true
     }
 
-    /// Síntese vocal GA via `gpt-realtime-2.1-mini` (`wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini`),
-    /// substituindo o antigo `/v1/audio/speech` (`gpt-4o-mini-tts`). Retorna áudio WAV 24 kHz mono pronto para `AVAudioPlayer`.
-    nonisolated public static func requisitarAudioOpenAI(
+    /// GA voice synthesis via `gpt-realtime-2.1-mini` (`wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini`),
+    /// replacing the legacy `/v1/audio/speech` (`gpt-4o-mini-tts`). Returns 24 kHz mono WAV audio ready for `AVAudioPlayer`.
+    nonisolated public static func fetchOpenAIAudio(
         session: URLSession,
         apiKey: String,
         voice: String,
-        texto: String,
+        text: String,
         timeoutSeconds: Double = 24
     ) async -> Data? {
-        let trimmed = texto.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !apiKey.isEmpty, !trimmed.isEmpty else { return nil }
         guard let url = URL(string: "wss://api.openai.com/v1/realtime?model=\(realtimeTTSModel)") else {
             return nil
@@ -352,7 +352,7 @@ public final class CompanionVoice: NSObject {
 
         let result: Data? = await withTaskGroup(of: Data?.self) { group in
             group.addTask {
-                await executarFluxoRealtimeTTS(wsTask: wsTask, voice: voice, texto: trimmed)
+                await runRealtimeTTSFlow(wsTask: wsTask, voice: voice, text: trimmed)
             }
             group.addTask {
                 try? await Task.sleep(for: .seconds(timeoutSeconds))
@@ -367,10 +367,10 @@ public final class CompanionVoice: NSObject {
         return result
     }
 
-    nonisolated private static func executarFluxoRealtimeTTS(
+    nonisolated private static func runRealtimeTTSFlow(
         wsTask: URLSessionWebSocketTask,
         voice: String,
-        texto: String
+        text: String
     ) async -> Data? {
         var sentSessionUpdate = false
         var sentResponseCreate = false
@@ -381,8 +381,8 @@ public final class CompanionVoice: NSObject {
                 let message = try await wsTask.receive()
                 let rawData: Data
                 switch message {
-                case .string(let text):
-                    guard let d = text.data(using: .utf8) else { continue }
+                case .string(let payloadText):
+                    guard let d = payloadText.data(using: .utf8) else { continue }
                     rawData = d
                 case .data(let d):
                     rawData = d
@@ -407,7 +407,7 @@ public final class CompanionVoice: NSObject {
                 case "session.updated":
                     guard !sentResponseCreate else { continue }
                     sentResponseCreate = true
-                    let createPayload = realtimeSpeechResponsePayload(texto: texto)
+                    let createPayload = realtimeSpeechResponsePayload(text: text)
                     let encoded = try JSONSerialization.data(withJSONObject: createPayload)
                     guard let str = String(data: encoded, encoding: .utf8) else { return nil }
                     try await wsTask.send(.string(str))
@@ -426,11 +426,11 @@ public final class CompanionVoice: NSObject {
                        pcmBuffer.isEmpty {
                         return nil
                     }
-                    let wav = encapsularPCM16EmWAV(pcmBuffer, sampleRate: 24_000)
+                    let wav = wrapPCM16InWAV(pcmBuffer, sampleRate: 24_000)
                     return wav.isEmpty ? nil : wav
 
                 case "error":
-                    return pcmBuffer.isEmpty ? nil : encapsularPCM16EmWAV(pcmBuffer, sampleRate: 24_000)
+                    return pcmBuffer.isEmpty ? nil : wrapPCM16InWAV(pcmBuffer, sampleRate: 24_000)
 
                 default:
                     continue
@@ -438,7 +438,7 @@ public final class CompanionVoice: NSObject {
             }
         } catch {
             if !pcmBuffer.isEmpty {
-                let wav = encapsularPCM16EmWAV(pcmBuffer, sampleRate: 24_000)
+                let wav = wrapPCM16InWAV(pcmBuffer, sampleRate: 24_000)
                 return wav.isEmpty ? nil : wav
             }
             return nil
@@ -447,11 +447,11 @@ public final class CompanionVoice: NSObject {
         return nil
     }
 
-    private func falarComCluster(_ texto: String, id: String, generation: UInt64) async -> Bool {
+    private func speakWithCluster(_ text: String, id: String, generation: UInt64) async -> Bool {
         let clientRef = client
         let wav: Data? = await withTaskGroup(of: Data?.self) { group in
             group.addTask {
-                let res = await clientRef.companionVoice(text: texto)
+                let res = await clientRef.companionVoice(text: text)
                 return res.value
             }
             group.addTask {
@@ -463,64 +463,64 @@ public final class CompanionVoice: NSObject {
             return first
         }
 
-        guard estaValido(generation) else { return true }
+        guard isCurrentGeneration(generation) else { return true }
         guard let wav, !wav.isEmpty else { return false }
 
-        buscando = false
-        buscandoId = nil
-        motorAtivo = .cluster
-        let ok = await reproduzirDadosDeAudio(wav, id: id, generation: generation)
-        if ok && estaValido(generation) {
-            limparEstadoAoTerminar()
+        isFetching = false
+        fetchingId = nil
+        activeBackend = .cluster
+        let ok = await playAudioData(wav, id: id, generation: generation)
+        if ok && isCurrentGeneration(generation) {
+            clearStateAfterCompletion()
         }
         return ok
     }
 
-    private func reproduzirDadosDeAudio(_ dados: Data, id: String, generation: UInt64) async -> Bool {
+    private func playAudioData(_ data: Data, id: String, generation: UInt64) async -> Bool {
         #if os(iOS) || os(visionOS) || os(macOS)
-        guard estaValido(generation) else { return false }
+        guard isCurrentGeneration(generation) else { return false }
         do {
-            await ativarSessaoDeAudio()
-            guard estaValido(generation) else {
-                desativarSessaoDeAudio()
+            await activateAudioSession()
+            guard isCurrentGeneration(generation) else {
+                deactivateAudioSession()
                 return false
             }
-            let p = try AVAudioPlayer(data: dados)
-            p.delegate = self
-            guard p.prepareToPlay(), p.play() else {
-                desativarSessaoDeAudio()
+            let audioPlayer = try AVAudioPlayer(data: data)
+            audioPlayer.delegate = self
+            guard audioPlayer.prepareToPlay(), audioPlayer.play() else {
+                deactivateAudioSession()
                 return false
             }
-            player = p
-            falandoId = id
+            player = audioPlayer
+            speakingId = id
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 self.playerContinuation = continuation
             }
             return true
         } catch {
-            desativarSessaoDeAudio()
-            recusa = error.localizedDescription
+            deactivateAudioSession()
+            failureReason = error.localizedDescription
             return false
         }
         #else
-        recusa = "sem sessão de áudio nesta plataforma"
+        failureReason = "sem sessão de áudio nesta plataforma"
         return false
         #endif
     }
 
-    private func falarComNeuralOffline(_ texto: String, id: String, generation: UInt64) async {
+    private func speakWithOfflineSynthesizer(_ text: String, id: String, generation: UInt64) async {
         #if os(iOS) || os(visionOS) || os(macOS)
-        guard estaValido(generation) else { return }
-        await ativarSessaoDeAudio()
-        guard estaValido(generation) else {
-            desativarSessaoDeAudio()
+        guard isCurrentGeneration(generation) else { return }
+        await activateAudioSession()
+        guard isCurrentGeneration(generation) else {
+            deactivateAudioSession()
             return
         }
-        motorAtivo = .neuralOffline
-        falandoId = id
+        activeBackend = .neuralOffline
+        speakingId = id
 
-        let utterance = AVSpeechUtterance(string: texto)
-        utterance.voice = Self.melhorVozPortuguesBrasil()
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = Self.bestBrazilianPortugueseVoice()
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 1.02
         utterance.pitchMultiplier = 0.98
         utterance.postUtteranceDelay = 0.05
@@ -530,52 +530,52 @@ public final class CompanionVoice: NSObject {
             self.synthesizer.speak(utterance)
         }
 
-        if estaValido(generation) {
-            limparEstadoAoTerminar()
+        if isCurrentGeneration(generation) {
+            clearStateAfterCompletion()
         }
         #else
-        recusa = "síntese offline indisponível nesta plataforma"
+        failureReason = "síntese offline indisponível nesta plataforma"
         #endif
     }
 
     #if os(iOS) || os(visionOS) || os(macOS)
-    private static func melhorVozPortuguesBrasil() -> AVSpeechSynthesisVoice? {
-        let vozes = AVSpeechSynthesisVoice.speechVoices().filter {
+    private static func bestBrazilianPortugueseVoice() -> AVSpeechSynthesisVoice? {
+        let voices = AVSpeechSynthesisVoice.speechVoices().filter {
             $0.language.lowercased().hasPrefix("pt-br")
         }
-        if let premium = vozes.sorted(by: { $0.quality.rawValue > $1.quality.rawValue }).first {
+        if let premium = voices.sorted(by: { $0.quality.rawValue > $1.quality.rawValue }).first {
             return premium
         }
         return AVSpeechSynthesisVoice(language: "pt-BR")
     }
     #endif
 
-    private func ativarSessaoDeAudio() async {
+    private func activateAudioSession() async {
         #if os(iOS) || os(visionOS)
-        audioSessionAtiva = true
+        isAudioSessionActive = true
         await BeagleAudioSessionCoordinator.shared.activatePlayback()
         #endif
     }
 
-    private func desativarSessaoDeAudio() {
+    private func deactivateAudioSession() {
         #if os(iOS) || os(visionOS)
-        guard audioSessionAtiva else { return }
-        audioSessionAtiva = false
+        guard isAudioSessionActive else { return }
+        isAudioSessionActive = false
         Task.detached(priority: .utility) {
             await BeagleAudioSessionCoordinator.shared.deactivate()
         }
         #endif
     }
 
-    private func limparEstadoAoTerminar() {
-        buscando = false
-        buscandoId = nil
-        falandoId = nil
-        motorAtivo = nil
-        desativarSessaoDeAudio()
+    private func clearStateAfterCompletion() {
+        isFetching = false
+        fetchingId = nil
+        speakingId = nil
+        activeBackend = nil
+        deactivateAudioSession()
     }
 
-    fileprivate func notificarFimDoPlayer() {
+    fileprivate func handlePlayerFinished() {
         #if os(iOS) || os(visionOS) || os(macOS)
         player = nil
         if let cont = playerContinuation {
@@ -585,7 +585,7 @@ public final class CompanionVoice: NSObject {
         #endif
     }
 
-    fileprivate func notificarFimDoSynthesizer() {
+    fileprivate func handleSynthesizerFinished() {
         #if os(iOS) || os(visionOS) || os(macOS)
         if let cont = synthContinuation {
             synthContinuation = nil
@@ -599,25 +599,25 @@ public final class CompanionVoice: NSObject {
 extension CompanionVoice: AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
     nonisolated public func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor [weak self] in
-            self?.notificarFimDoPlayer()
+            self?.handlePlayerFinished()
         }
     }
 
     nonisolated public func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: (any Error)?) {
         Task { @MainActor [weak self] in
-            self?.notificarFimDoPlayer()
+            self?.handlePlayerFinished()
         }
     }
 
     nonisolated public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         Task { @MainActor [weak self] in
-            self?.notificarFimDoSynthesizer()
+            self?.handleSynthesizerFinished()
         }
     }
 
     nonisolated public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         Task { @MainActor [weak self] in
-            self?.notificarFimDoSynthesizer()
+            self?.handleSynthesizerFinished()
         }
     }
 }

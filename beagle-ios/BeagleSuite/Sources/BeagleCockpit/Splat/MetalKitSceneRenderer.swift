@@ -24,14 +24,14 @@ class MetalKitSceneRenderer: NSObject, MTKViewDelegate {
     var modelRenderer: (any ModelRenderer)?
     var proceduralSplatController: ProceduralSplatController?
 
-    let inFlightSemaphore = DispatchSemaphore(value: Constants.maxSimultaneousRenders)
+    let inFlightSemaphore = DispatchSemaphore(value: SplatConstants.maxSimultaneousRenders)
 
     var lastRotationUpdateTimestamp: Date? = nil
     var rotation: Angle = .zero            // world-space turntable (locked for the companion)
-    var frontYaw: Angle = Constants.frontYaw   // TRELLIS camera yaw (overridable via --splat-yaw)
-    var frontPitch: Angle = Constants.frontPitch // TRELLIS camera pitch (overridable via --splat-pitch)
+    var frontYaw: Angle = SplatConstants.frontYaw   // TRELLIS camera yaw (overridable via --splat-yaw)
+    var frontPitch: Angle = SplatConstants.frontPitch // TRELLIS camera pitch (overridable via --splat-pitch)
     var camVariant: Int = 0   // for a CANONICALIZED ply: 0..3 = eye/up axis-sign combos (MetalSplatter convention probe)
-    var camR: Float = Constants.frontRadius  // orbit distance (overridable via --splat-r) to frame the whole dog
+    var camR: Float = SplatConstants.frontRadius  // orbit distance (overridable via --splat-r) to frame the whole dog
 
     // Reactivity: the shared CompanionMotion brain deforms the splat per frame (ears/head/tail/breath).
     var reactor: SplatReactor?
@@ -101,7 +101,7 @@ class MetalKitSceneRenderer: NSObject, MTKViewDelegate {
                                           depthFormat: metalKitView.depthStencilPixelFormat,
                                           sampleCount: metalKitView.sampleCount,
                                           maxViewCount: 1,
-                                          maxSimultaneousRenders: Constants.maxSimultaneousRenders)
+                                          maxSimultaneousRenders: SplatConstants.maxSimultaneousRenders)
             let reader = try AutodetectSceneReader(url)
             let points = try await reader.readAll()
             let chunk = try SplatChunk(device: device, from: points)
@@ -130,7 +130,7 @@ class MetalKitSceneRenderer: NSObject, MTKViewDelegate {
                 depthFormat: metalKitView.depthStencilPixelFormat,
                 sampleCount: metalKitView.sampleCount,
                 maxViewCount: 1,
-                maxSimultaneousRenders: Constants.maxSimultaneousRenders)
+                maxSimultaneousRenders: SplatConstants.maxSimultaneousRenders)
             proceduralSplatController = controller
             modelRenderer = controller.splatRenderer
         case .sampleBox:
@@ -139,7 +139,7 @@ class MetalKitSceneRenderer: NSObject, MTKViewDelegate {
                                                    depthFormat: metalKitView.depthStencilPixelFormat,
                                                    sampleCount: metalKitView.sampleCount,
                                                    maxViewCount: 1,
-                                                   maxSimultaneousRenders: Constants.maxSimultaneousRenders)
+                                                   maxSimultaneousRenders: SplatConstants.maxSimultaneousRenders)
         case .none:
             break
         }
@@ -147,7 +147,7 @@ class MetalKitSceneRenderer: NSObject, MTKViewDelegate {
 
     private var viewport: ModelRendererViewportDescriptor {
         let aspect = Float(drawableSize.width / max(1, drawableSize.height))
-        let projectionMatrix = matrix_perspective_right_hand(fovyRadians: Float(Constants.frontFov.radians),
+        let projectionMatrix = matrix_perspective_right_hand(fovyRadians: Float(SplatConstants.frontFov.radians),
                                                              aspectRatio: aspect,
                                                              nearZ: 0.4,
                                                              farZ: 8.0)
@@ -181,7 +181,7 @@ class MetalKitSceneRenderer: NSObject, MTKViewDelegate {
         }
 
         guard let lastRotationUpdateTimestamp else { return }
-        rotation += Constants.rotationPerSecond * now.timeIntervalSince(lastRotationUpdateTimestamp)
+        rotation += SplatConstants.rotationPerSecond * now.timeIntervalSince(lastRotationUpdateTimestamp)
     }
 
     func draw(in view: MTKView) {

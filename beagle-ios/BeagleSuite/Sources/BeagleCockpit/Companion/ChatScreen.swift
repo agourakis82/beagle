@@ -103,7 +103,7 @@ public struct ChatScreen: View {
     ///
     /// O poller roda a cada 30min; 3h de folga cobre uma falha de rede sem deixar
     /// tempestade de ontem animando o bicho hoje.
-    private var ceuMedido: SkyBand? {
+    private var measuredSky: SkyBand? {
         guard let w = weather else { return nil }
         guard idleTick.timeIntervalSince(w.ts) < 3 * 60 * 60 else { return nil }
         return w.band
@@ -112,8 +112,8 @@ public struct ChatScreen: View {
     /// O que ele deixou. Tipo PRÓPRIO, nunca `store.messages` — a parede da
     /// síntese é estrutural: não existe caminho de código que transforme isto em
     /// turno de conversa.
-    @State var chegada = ArrivalStore()
-    @State var voz = CompanionVoice()
+    @State var arrival = ArrivalStore()
+    @State var voiceOutput = CompanionVoice()
 
     /// Local-only synthesis for `--demo-arrival`, shaped like the server's five sections.
     static let demoArrival = """
@@ -132,7 +132,7 @@ public struct ChatScreen: View {
     /// Se ele falou, quer ouvir — está andando, com a tela longe dos olhos, e foi
     /// essa a queixa que abriu o desenho. Se ele digitou, falar sozinho seria
     /// intromissão: quem digita está olhando.
-    @State var turnoVeioDeVoz = false
+    @State var turnStartedByVoice = false
     @AppStorage(CompanionVoice.autoSpeakModeKey) var autoSpeakRaw: String = CompanionAutoSpeakMode.whenSpoken.rawValue
     @AppStorage(CompanionLiveSessionTransportMode.storageKey) var liveTransportRaw: String = CompanionLiveSessionTransportMode.auto.rawValue
     /// Sessão de Voz Contínua Mãos-Livres (GPT-Live 1.1 Full-Duplex ou Walkie-Talkie Offline)
@@ -149,9 +149,9 @@ public struct ChatScreen: View {
             composerFocused: !draft.isEmpty || attachedImageData != nil || attachedDocument != nil,
             isActive: scenePhase == .active,
             lastInteraction: lastInteraction,
-            ultimaFalaDele: store.messages.last(where: { $0.role == .user })?.content,
-            hora: Calendar.current.component(.hour, from: idleTick),
-            ceu: ceuMedido
+            lastUserUtterance: store.messages.last(where: { $0.role == .user })?.content,
+            hour: Calendar.current.component(.hour, from: idleTick),
+            sky: measuredSky
         ).state(now: idleTick)
     }
 
@@ -206,7 +206,7 @@ public struct ChatScreen: View {
                 store.seedDemoConversation()
             }
             if ProcessInfo.processInfo.arguments.contains("--demo-arrival") {
-                chegada.semearParaPreview(Self.demoArrival)
+                arrival.seedForPreview(Self.demoArrival)
             }
             bindVoiceCallbacks()
             CompanionLiveVoiceBus.shared.onCommand = { command in
@@ -225,14 +225,14 @@ public struct ChatScreen: View {
             // O que ele deixou. Em Task separada de propósito: a síntese leva
             // dezenas de segundos e NUNCA pode atrasar a tela abrir. Se falhar,
             // falha calada — a chegada é um presente, não um requisito.
-            Task { await chegada.buscarSeForHora() }
+            Task { await arrival.fetchIfDue() }
         }
         .onChange(of: DeepLinkRouter.shared.pendingCompanionAction) { _, _ in
             Task { await consumeCompanionLaunchActionIfNeeded() }
         }
-        .onChange(of: voice.transcript) { _, novoTexto in
+        .onChange(of: voice.transcript) { _, newText in
             guard liveVoice.isActive, !usingGPTLiveFullDuplex, liveVoice.phase == .listening else { return }
-            let trimmed = novoTexto.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return }
             if abs(trimmed.count - lastForwardedTranscriptLength) >= 12 || lastForwardedTranscriptLength == 0 {
                 lastForwardedTranscriptLength = trimmed.count
@@ -240,21 +240,21 @@ public struct ChatScreen: View {
                 LiveActivityManager.shared.updateVoiceSession(state: liveVoice)
             }
         }
-        .onChange(of: store.presenceNote) { _, nota in
+        .onChange(of: store.presenceNote) { _, note in
             guard liveVoice.isActive,
                   (liveVoice.phase == .thinking || gptLive.activeDelegationCount > 0),
-                  let nota, !nota.isEmpty else { return }
-            liveVoice.updateThinkingNote(nota)
+                  let note, !note.isEmpty else { return }
+            liveVoice.updateThinkingNote(note)
             LiveActivityManager.shared.updateVoiceSession(state: liveVoice)
         }
-        .onChange(of: store.isStreaming) { antes, agora in
-            guard antes, !agora else { return }
+        .onChange(of: store.isStreaming) { wasStreaming, isStreaming in
+            guard wasStreaming, !isStreaming else { return }
             handleStreamingFinished()
         }
         .onDisappear {
             // Sair da tela cala a boca apenas fora da sessão contínua mãos-livres.
             if !liveVoice.isActive {
-                voz.parar()
+                voiceOutput.stop()
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -338,7 +338,7 @@ public struct ChatScreen: View {
     private func consumeCompanionLaunchActionIfNeeded() async {
         guard let action = DeepLinkRouter.shared.consumeCompanionAction() else { return }
         activeSheet = nil
-        voz.parar()
+        voiceOutput.stop()
         bindVoiceCallbacks()
 
         if action.openNewConversation {
@@ -357,10 +357,10 @@ public struct ChatScreen: View {
         }
 
         if action.continuousVoiceSession {
-            turnoVeioDeVoz = true
+            turnStartedByVoice = true
             await startLiveVoiceSession()
         } else if action.startHandsFreeVoice {
-            turnoVeioDeVoz = true
+            turnStartedByVoice = true
             await voice.startHandsFreeFromShortcut()
         }
     }
@@ -373,7 +373,7 @@ public struct ChatScreen: View {
     /// inherit the Fundo escalation and voiceModel routing cleanly.
     func sendText(_ raw: String) {
         // Quem chegou aqui pelo teclado não quer ser interrompido por áudio.
-        if !draft.isEmpty && !liveVoice.isActive { turnoVeioDeVoz = false }
+        if !draft.isEmpty && !liveVoice.isActive { turnStartedByVoice = false }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let imageToSend = attachedImageData
         let docToSend = attachedDocument
@@ -386,7 +386,7 @@ public struct ChatScreen: View {
         let text = trimmed.isEmpty ? defaultPrompt : trimmed
 
         // Fundo = escalate to a full Go-Deeper exploration instead of a chat turn (when text-only and not in hands-free Walkie-Talkie).
-        if depth == .fundo && !hasMedia && !liveVoice.isActive {
+        if depth == .deep && !hasMedia && !liveVoice.isActive {
             draft = ""
             activeSheet = .goDeep(text)
             return
@@ -394,7 +394,7 @@ public struct ChatScreen: View {
         draft = ""
         attachedImageData = nil
         attachedDocument = nil
-        store.voiceModel = (depth == .fundo && (hasMedia || liveVoice.isActive)) ? "moe" : depth.voiceModel
+        store.voiceModel = (depth == .deep && (hasMedia || liveVoice.isActive)) ? "moe" : depth.voiceModel
         Task { await store.sendMessage(text, imageData: imageToSend, document: docToSend) }
     }
 }

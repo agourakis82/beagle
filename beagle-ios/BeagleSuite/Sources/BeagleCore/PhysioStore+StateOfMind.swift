@@ -11,20 +11,20 @@ import HealthKit
 extension PhysioStore {
     /// Latest State of Mind (last 6 h, with labels, kind and date) + latest heart-rate sample.
     /// Best-effort: any failure yields the fields that did load, never a fabricated value.
-    func queryAfetoDoMomento() async -> AfetoDoMomento {
-        var afeto = AfetoDoMomento()
+    func queryMomentAffect() async -> MomentAffect {
+        var affect = MomentAffect()
         if let hr = try? await latestQuantitySample(
             identifier: .heartRate,
             unit: HKUnit.count().unitDivided(by: .minute()),
             lookbackDays: 1
         ) {
-            afeto.batimentoBpm = hr.value
-            afeto.batimentoEm = hr.date
+            affect.heartRateBPM = hr.value
+            affect.heartRateRecordedAt = hr.date
         }
-        guard #available(iOS 18.0, watchOS 11.0, macOS 15.0, *) else { return afeto }
+        guard #available(iOS 18.0, watchOS 11.0, macOS 15.0, *) else { return affect }
         let end = Date()
         let predicate = HKQuery.predicateForSamples(
-            withStart: end.addingTimeInterval(-AfetoAoVivo.janelaAfeto), end: end
+            withStart: end.addingTimeInterval(-LiveAffect.affectWindow), end: end
         )
         let sort = NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)
         let sample: HKStateOfMind? = try? await withCheckedThrowingContinuation { continuation in
@@ -37,18 +37,18 @@ extension PhysioStore {
             healthStore.execute(query)
         }
         if let sample {
-            afeto.valence = sample.valence
-            afeto.rotulos = sample.labels.compactMap(Self.chaveDoRotulo)
-            afeto.humorDoDia = sample.kind == .dailyMood
-            afeto.registradoEm = sample.endDate
+            affect.valence = sample.valence
+            affect.labels = sample.labels.compactMap(Self.labelKey)
+            affect.isDailyMood = sample.kind == .dailyMood
+            affect.recordedAt = sample.endDate
         }
-        return afeto
+        return affect
     }
 
     /// Stable key for each HKStateOfMind.Label (imported ObjC enum: String(describing:) is not
-    /// guaranteed to be the case name). Keys match AfetoAoVivo.rotulosPT.
+    /// guaranteed to be the case name). Keys match LiveAffect.portugueseLabels.
     @available(iOS 18.0, watchOS 11.0, macOS 15.0, *)
-    private static func chaveDoRotulo(_ label: HKStateOfMind.Label) -> String? {
+    private static func labelKey(_ label: HKStateOfMind.Label) -> String? {
         switch label {
         case .amazed: "amazed"
         case .amused: "amused"

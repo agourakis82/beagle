@@ -2,19 +2,8 @@
 import SwiftUI
 import BeagleCore
 
-/// UMA lane, numa janela própria — nada mais na hierarquia.
-///
-/// 🚨 Existe para matar a "tarja" por CONSTRUÇÃO, não por remendo. Em `FleetTerminalsView` cada
-/// lane aberta é um `PTYTerminalView` empilhado num `ZStack`, com `opacity 0` escondendo as
-/// inativas — exatamente o padrão (vários `NSHostingView` de terminal na mesma hierarquia) que
-/// dispara a regressão confirmada do macOS 26.2 (FB21579636, ver `TerminalDaFrota.swift`). Uma
-/// janela própria não empilha: só existe UM `NSHostingView` de terminal ali, então a classe
-/// inteira de bug não tem onde acontecer — não é um remendo em cima do `ZStack`, é a ausência do
-/// `ZStack`.
-///
-/// Cliente PRÓPRIO, não emprestado do `FleetTerminalStore` da aba Terminais: abrir esta janela já
-/// é um `tmux attach` novo no pod (como qualquer lane recém-aberta na aba), e a janela sobrevive
-/// independente da aba — fechar uma não deve soltar o socket da outra.
+/// Dedicated single-lane terminal window (`⌘T`), owning an independent `PTYClient` with a single
+/// `PTYTerminalView` in the view hierarchy.
 public struct LaneWindowView: View {
     let lane: String
     @State private var client: PTYClient
@@ -24,13 +13,13 @@ public struct LaneWindowView: View {
         self._client = State(initialValue: PTYClient(agent: lane, endpoint: endpoint))
     }
 
-    private static let canvas = Color(red: 0.106, green: 0.078, blue: 0.149)   // #1b1426, mesmo tom da aba Terminais
+    private static let canvas = Color(red: 0.106, green: 0.078, blue: 0.149)   // #1b1426
 
     public var body: some View {
         VStack(spacing: 0) {
-            barra
+            headerBar
             Divider().overlay(Color.white.opacity(0.08))
-            PTYTerminalView(client: client, ativo: true)
+            PTYTerminalView(client: client, isActive: true)
         }
         .background(Self.canvas)
         .navigationTitle(lane)
@@ -38,14 +27,12 @@ public struct LaneWindowView: View {
         .onDisappear { client.disconnect() }
     }
 
-    /// Mesma info que o chip da aba Terminais mostra — estado da conexão e o título que a lane
-    /// anunciou (OSC 0/2) — porque esta janela é a MESMA lane, só sem o resto da aba ao redor.
-    private var barra: some View {
+    private var headerBar: some View {
         HStack(spacing: 6) {
-            Circle().fill(corDoEstado).frame(width: 7, height: 7)
+            Circle().fill(stateColor).frame(width: 7, height: 7)
             Text(lane).font(.system(.caption, design: .monospaced)).foregroundStyle(.white.opacity(0.85))
             if let t = client.title?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty, t != lane {
-                Text(FleetTerminalsView.encurtar(t, teto: 46))
+                Text(FleetTerminalsView.shortenTitle(t, maxLength: 46))
                     .font(.system(size: 10))
                     .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
@@ -64,7 +51,7 @@ public struct LaneWindowView: View {
         .padding(.horizontal, 12).padding(.vertical, 6)
     }
 
-    private var corDoEstado: Color {
+    private var stateColor: Color {
         switch client.state {
         case .connected: return Color(red: 0.20, green: 0.85, blue: 0.45)
         case .connecting, .reconnecting: return Color(red: 1.0, green: 0.76, blue: 0.27)

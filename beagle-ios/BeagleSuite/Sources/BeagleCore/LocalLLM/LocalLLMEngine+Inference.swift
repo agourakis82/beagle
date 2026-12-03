@@ -18,23 +18,13 @@ import Tokenizers
 
 extension LocalLLMEngine {
 
-    /// Põe o grounding onde ele pertence: no papel de SISTEMA.
-    ///
-    /// Antes o offline mandava o grounding inteiro dentro do turno do USUÁRIO
-    /// (`streamResponse(to:)` trata tudo como fala dele). O modelo então recebia
-    /// 9 KB de "Você é o Beagle, não é assistente..." como se ELE tivesse dito
-    /// aquilo — e respondia continuando o documento de persona. Foi o que ele viu
-    /// na tela: o companion escrevendo longamente sobre como devia se comportar,
-    /// sem que nada tivesse sido perguntado.
-    ///
-    /// Trocar de papel custa recriar a sessão (perde o histórico interno), então
-    /// só recria quando o texto realmente muda.
-    public func aplicarInstrucoes(_ texto: String) {
+    /// Places grounding in the SYSTEM role, recreating the session only when instructions change.
+    public func applyInstructions(_ text: String) {
         #if canImport(MLXLLM)
-        let novo = texto.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !novo.isEmpty, novo != instrucoesAtuais, let container = modelContainer else { return }
-        chatSession = makeChatSession(with: container, instructions: novo)
-        instrucoesAtuais = novo
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != currentInstructions, let container = modelContainer else { return }
+        chatSession = makeChatSession(with: container, instructions: trimmed)
+        currentInstructions = trimmed
         #endif
     }
 
@@ -181,7 +171,7 @@ struct HubApiDownloader: Downloader, Sendable {
         // Use stored HF token for gated models (medical, etc.)
         let token = UserDefaults.standard.string(forKey: "hfToken")
         self.hub = HubApi(
-            downloadBase: LocalLLMEngine.pesosBase,
+            downloadBase: LocalLLMEngine.weightsBaseURL,
             hfToken: token
         )
     }

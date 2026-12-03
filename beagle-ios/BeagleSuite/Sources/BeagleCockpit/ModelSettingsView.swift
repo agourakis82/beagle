@@ -71,7 +71,7 @@ struct ModelSettingsView: View {
             DirectBrainCredentials.anthropicKey = newValue
         }
         .onDisappear {
-            previewVoice.parar()
+            previewVoice.stop()
         }
         .task {
             openAIKey = DirectBrainCredentials.openAIKey
@@ -233,7 +233,7 @@ struct ModelSettingsView: View {
                         .fontWeight(.semibold)
                         .foregroundStyle(BeagleTheme.textPrimary)
                     Spacer()
-                    if let backend = previewVoice.motorAtivo {
+                    if let backend = previewVoice.activeBackend {
                         Text(backend.rawValue)
                             .font(BeagleFont.caption2.font.monospaced())
                             .foregroundStyle(BeagleTheme.truthObserved)
@@ -304,10 +304,10 @@ struct ModelSettingsView: View {
 
                 Button {
                     Task {
-                        if previewVoice.estaAtivo {
-                            previewVoice.parar()
+                        if previewVoice.isActive {
+                            previewVoice.stop()
                         } else {
-                            await previewVoice.falar(
+                            await previewVoice.speak(
                                 "Tô aqui contigo, Demetrios. Seja no plantão ou na pesquisa, pode falar comigo que eu te respondo por voz mesmo quando a rede oscilar.",
                                 id: "settings-preview"
                             )
@@ -315,12 +315,12 @@ struct ModelSettingsView: View {
                     }
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: previewVoice.estaAtivo ? "stop.fill" : "play.fill")
+                        Image(systemName: previewVoice.isActive ? "stop.fill" : "play.fill")
                             .font(.system(size: 11, weight: .semibold))
-                        Text(previewVoice.estaAtivo ? "Parar prévia de voz" : "Ouvir prévia da voz")
+                        Text(previewVoice.isActive ? "Parar prévia de voz" : "Ouvir prévia da voz")
                             .font(BeagleFont.caption.font.weight(.medium))
                     }
-                    .foregroundStyle(previewVoice.estaAtivo ? BeagleTheme.postureWarm : BeagleTheme.truthObserved)
+                    .foregroundStyle(previewVoice.isActive ? BeagleTheme.postureWarm : BeagleTheme.truthObserved)
                     .padding(.vertical, 7)
                     .padding(.horizontal, 12)
                     .background(

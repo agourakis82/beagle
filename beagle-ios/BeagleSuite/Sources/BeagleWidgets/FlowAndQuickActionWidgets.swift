@@ -293,7 +293,7 @@ struct BeagleMorningControlWidget: ControlWidget {
     }
 }
 
-struct BeagleModoFundoControlWidget: ControlWidget {
+struct BeagleDeepModeControlWidget: ControlWidget {
     static let kind: String = "dev.sounio.cockpit.control.fundo"
 
     var body: some ControlWidgetConfiguration {

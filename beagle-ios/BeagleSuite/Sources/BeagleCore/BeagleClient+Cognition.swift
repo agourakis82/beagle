@@ -237,7 +237,7 @@ extension BeagleClient {
         // show. All optional → backward compatible (older server just ignores them).
         hrvMs: Double? = nil,
         voiceWpm: Double? = nil,
-        voicePausa: Double? = nil,
+        voicePauseRatio: Double? = nil,
         readiness: String? = nil,
         sleepHours: Double? = nil,
         kp: Double? = nil,
@@ -286,7 +286,7 @@ extension BeagleClient {
         }
         Self.addLiveContext(&body, hrvMs: hrvMs, readiness: readiness, sleepHours: sleepHours,
                             kp: kp, dst: dst, solarWind: solarWind, bz: bz,
-                            voiceWpm: voiceWpm, voicePausa: voicePausa)
+                            voiceWpm: voiceWpm, voicePauseRatio: voicePauseRatio)
 
         let mobileResult = await postPublicMobileChat(body: body)
         if mobileResult.value != nil {

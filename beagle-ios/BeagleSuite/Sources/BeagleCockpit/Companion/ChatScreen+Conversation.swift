@@ -74,7 +74,7 @@ extension ChatScreen {
                 accessibilityLabel: "Nova conversa",
                 accessibilityIdentifier: "chat.topBar.newChatButton"
             ) {
-                voz.parar()
+                voiceOutput.stop()
                 withAnimation(.easeOut(duration: 0.25)) { store.newConversation() }
             }
         }
@@ -236,17 +236,17 @@ extension ChatScreen {
     /// algo escrito antes dele chegar leria como resposta ao que ele acabou de
     /// dizer — e ele confiaria numa réplica que nunca houve.
     @ViewBuilder
-    private var aChegada: some View {
-        if chegada.temAlgoADizer {
+    private var arrivalBanner: some View {
+        if arrival.hasContent {
             VStack(alignment: .leading, spacing: BeagleSpacing.xs) {
                 HStack(spacing: BeagleSpacing.xxs) {
                     Text("ENQUANTO VOCÊ NÃO ESTAVA")
                         .font(BeagleFont.caption2.font.weight(.semibold))
                         .tracking(1.1)
-                        .foregroundStyle(MessageBubble.marcaAmbar.opacity(0.85))
+                        .foregroundStyle(MessageBubble.amberAccent.opacity(0.85))
                     Spacer(minLength: 0)
                     Button {
-                        withAnimation(BeagleMotion.snappy) { chegada.dispensar() }
+                        withAnimation(BeagleMotion.snappy) { arrival.dismiss() }
                     } label: {
                         Image(systemName: "xmark")
                             .font(BeagleFont.caption.font.weight(.semibold))
@@ -265,7 +265,7 @@ extension ChatScreen {
                 Button {
                     activeSheet = .arrival
                 } label: {
-                    Text(Self.inlineMarkdown(chegada.texto))
+                    Text(Self.inlineMarkdown(arrival.summaryText))
                         .font(.system(.callout, design: .serif))
                         .foregroundStyle(BeagleTheme.companionInk.opacity(0.92))
                         .lineSpacing(4)
@@ -277,15 +277,15 @@ extension ChatScreen {
                 .buttonStyle(.plain)
                 .accessibilityHint("Abre a síntese completa")
 
-                if let proximo = chegada.proximoMovimento {
+                if let nextMove = arrival.nextMove {
                     Button {
                         // Hands the move to the composer — never sends on his behalf.
-                        draft = "Vamos ao próximo movimento: \(proximo)"
+                        draft = "Vamos ao próximo movimento: \(nextMove)"
                     } label: {
                         HStack(alignment: .firstTextBaseline, spacing: BeagleSpacing.xxs) {
                             Image(systemName: "arrow.right")
                                 .font(BeagleFont.footnote.font.weight(.semibold))
-                            Text(proximo)
+                            Text(nextMove)
                                 .font(BeagleFont.footnote.font.weight(.medium))
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
@@ -295,19 +295,19 @@ extension ChatScreen {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Próximo movimento: \(proximo)")
+                    .accessibilityLabel("Próximo movimento: \(nextMove)")
                     .accessibilityHint("Coloca no campo de mensagem, sem enviar")
                 }
 
                 // Always offered: the line above is cut at three lines, so even the Elevator
                 // alone can have more to read.
-                if !chegada.textoCompleto.isEmpty {
+                if !arrival.fullText.isEmpty {
                     Button {
                         activeSheet = .arrival
                     } label: {
                         Text("ler tudo")
                             .font(BeagleFont.footnote.font.weight(.medium))
-                            .foregroundStyle(MessageBubble.marcaAmbar.opacity(0.9))
+                            .foregroundStyle(MessageBubble.amberAccent.opacity(0.9))
                             .frame(minWidth: 44, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
                     }
@@ -320,7 +320,7 @@ extension ChatScreen {
             .padding(.vertical, BeagleSpacing.sm)
             .overlay(alignment: .leading) {
                 Capsule()
-                    .fill(MessageBubble.marcaAmbar.opacity(0.5))
+                    .fill(MessageBubble.amberAccent.opacity(0.5))
                     .frame(width: 2)
             }
             .frame(maxWidth: 620, alignment: .leading)
@@ -329,7 +329,7 @@ extension ChatScreen {
     }
 
     /// Inline emphasis (bold/italic/links) for the compact arrival line; block syntax is
-    /// already stripped by `ArrivalStore.soElevator`. Falls back to the raw text.
+    /// already stripped by `ArrivalStore.extractElevatorSection`. Falls back to the raw text.
     static func inlineMarkdown(_ text: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
@@ -340,13 +340,13 @@ extension ChatScreen {
             ZStack(alignment: .bottomTrailing) {
                 ScrollView {
                     LazyVStack(spacing: BeagleSpacing.lg) {
-                        aChegada
+                        arrivalBanner
                         ForEach(store.messages) { message in
                             MessageBubble(
                                 message: message,
                                 isLast: message.id == store.messages.last?.id,
                                 onRegenerate: { Task { await store.regenerateLastResponse() } },
-                                voz: voz
+                                voiceOutput: voiceOutput
                             )
                             .id(message.id)
                         }
@@ -476,11 +476,11 @@ extension ChatScreen {
             voice: voice,
             // Só o turno FALADO carrega tom. Digitado envia nil, e nil significa
             // "não falei" — não "falei normal".
-            onVoiceCommit: { falado in
-                handleVoiceCommittedUtterance(falado)
+            onVoiceCommit: { spoken in
+                handleVoiceCommittedUtterance(spoken)
             },
             onWillArmVoice: {
-                voz.parar()
+                voiceOutput.stop()
             },
             onRequestCamera: {
                 #if os(iOS)
@@ -536,7 +536,7 @@ extension ChatScreen {
             .filter({ $0.id != store.currentConversationId && !($0.title ?? "").isEmpty })
             .max(by: { $0.updatedAt < $1.updatedAt }) {
             Button {
-                voz.parar()
+                voiceOutput.stop()
                 store.switchTo(conversationId: recent.id)
             } label: {
                 HStack(spacing: BeagleSpacing.sm) {

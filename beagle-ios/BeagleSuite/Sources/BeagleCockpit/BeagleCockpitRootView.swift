@@ -16,7 +16,7 @@ import BackgroundTasks
 
 // MARK: - Root navigation shell
 
-struct RootView: View {
+struct BeagleCockpitRootView: View {
     @Binding var path: NavigationPath
     @Binding var bootError: String?
     let launchOverrides: LaunchOverrides
@@ -133,14 +133,7 @@ struct RootView: View {
 
     /// Activate the sovereign real-time Physiome pipeline. Detached so HealthKit
     /// authorization + background-delivery registration never block the cockpit boot.
-    ///  1. recover any samples queued (and persisted to disk) in a prior session,
-    ///  2. authorize + register HKObserverQuery/background-delivery for every type,
-    ///  3. catch up incrementally via persisted per-type anchors (no re-send, no loss),
-    ///  4. start WeatherKit + barometric/location streaming (temp, pressure, …).
-    /// Idempotent by HKObject.uuid — safe to run on every launch.
     private func startPhysiomeRealtimeSync() {
-        // Demo/screenshot mode: never trigger the system HealthKit auth sheet — it would
-        // cover the chat UI being previewed. Real launches authorize as normal.
         let args = ProcessInfo.processInfo.arguments
         if args.contains("--demo") || args.contains("--demo-chat") || args.contains("--beagle-skip-physio-auth") { return }
         Task.detached(priority: .utility) {
@@ -155,33 +148,18 @@ struct RootView: View {
             }
             await WeatherSyncEngine.shared.start(uploader: uploader)
             #if os(iOS)
-            // Device barometer → exact local atmospheric pressure (indoor, no network).
             await BaroSyncEngine.shared.start(uploader: uploader)
-            // Driving-time proxy (CarPlay/Waze integration confirmed infeasible — see
-            // DrivingSyncEngine's header comment for why).
             await DrivingSyncEngine.shared.start(uploader: uploader)
-            // Opportunistic pull — also runs from the dream BGTask (see .backgroundTask
-            // above), this is the foreground half of the same ~2-day-max cadence. Own
-            // detached Task (not awaited here): bucketing 2 days of 50Hz accelerometer +
-            // DFA/sample-entropy is real CPU work that shouldn't delay AQI/other engines
-            // starting right behind it.
             Task.detached(priority: .utility) {
                 await ActigraphySyncEngine.shared.pullAndProcess(uploader: uploader)
             }
             #endif
-            // AQI — WeatherKit doesn't provide it; direct API fallback chain instead.
             await AQISyncEngine.shared.start(uploader: uploader)
         }
     }
 
-    // MARK: - iPhone Layout (4 tabs)
+    // MARK: - iPhone Layout
 
-    // 2026-06-28: simplified to companion-only per design doc IA
-    // ("Companion-pure + Trabalho drawer"). The other tabs (Fleet/Capture/Deep/
-    // Agents/Recall) were triggering an AttributeGraph cycle in their bodies —
-    // even when offscreen — causing 12M cycles/22s and SIGKILL. The TabView
-    // returns when one or more of those tabs' cycles are fixed and we
-    // re-introduce them behind a proper drawer (per the IA design doc).
     private var iPhoneLayout: some View {
         BeagleSurface(bootError: $bootError)
     }
@@ -189,35 +167,35 @@ struct RootView: View {
     // MARK: - iPad Layout (sidebar + detail)
 
     enum SidebarItem: String, CaseIterable, Identifiable {
-        case mind     = "Mind"
-        case frota    = "Frota"
-        case oficina  = "Oficina"
-        case fleet    = "Fleet"
-        case capture  = "Capture"
-        case deep     = "Go Deep"
-        case work     = "Work"
-        case recall   = "Recall"
-        case settings = "Settings"
+        case mind       = "Mind"
+        case fleetBoard = "Frota"
+        case workshop   = "Oficina"
+        case terminals  = "Fleet"
+        case capture    = "Capture"
+        case deep       = "Go Deep"
+        case work       = "Work"
+        case recall     = "Recall"
+        case settings   = "Settings"
 
         var id: String { rawValue }
 
         var icon: String {
             switch self {
-            case .mind:     return "brain.head.profile"
-            case .frota:    return "dot.radiowaves.left.and.right"
-            case .oficina:  return "wrench.and.screwdriver"
-            case .capture:  return "mic.fill"
-            case .deep:     return "sparkles"
-            case .work:     return "apple.terminal"
-            case .recall:   return "sparkle.magnifyingglass"
-            case .fleet:    return "terminal"
-            case .settings: return "gearshape"
+            case .mind:       return "brain.head.profile"
+            case .fleetBoard: return "dot.radiowaves.left.and.right"
+            case .workshop:   return "wrench.and.screwdriver"
+            case .capture:    return "mic.fill"
+            case .deep:       return "sparkles"
+            case .work:       return "apple.terminal"
+            case .recall:     return "sparkle.magnifyingglass"
+            case .terminals:  return "terminal"
+            case .settings:   return "gearshape"
             }
         }
     }
 
     @State private var sidebarSelection: SidebarItem? = .mind
-    /// Set when the Frota hands a lane to the Terminals screen ("open this one").
+    /// Set when the Fleet board hands a lane to the Terminals screen ("open this one").
     @State private var openLane: String?
     /// A deep link parked by `onOpenURL` (Live Activity, Shortcut, notification tap).
     private let deepLink = DeepLinkRouter.shared
@@ -247,14 +225,14 @@ struct RootView: View {
                         WorkView(bootError: $bootError)
                     case .recall:
                         CognitiveRecallView()
-                    case .frota:
-                        FrotaView(onOpenLane: { lane in
+                    case .fleetBoard:
+                        FleetView(onOpenLane: { lane in
                             openLane = lane
-                            sidebarSelection = .fleet
+                            sidebarSelection = .terminals
                         })
-                    case .oficina:
-                        OficinaView()
-                    case .fleet:
+                    case .workshop:
+                        WorkshopView()
+                    case .terminals:
                         FleetTerminalsView(initialAgent: openLane)
                     case .settings:
                         ModelSettingsView()
@@ -283,11 +261,11 @@ struct RootView: View {
             }
             guard let d = deepLink.consume() else { return }
             switch d {
-            case .chat, .capture, .sintese: sidebarSelection = .mind
-            case .fundo:                    sidebarSelection = .deep
-            case .frota:                    sidebarSelection = .frota
-            case .oficina:                  sidebarSelection = .oficina
-            case .work:                     sidebarSelection = .work
+            case .chat, .capture, .dailySynthesis: sidebarSelection = .mind
+            case .deepExploration:                 sidebarSelection = .deep
+            case .fleet:                           sidebarSelection = .fleetBoard
+            case .workshop:                        sidebarSelection = .workshop
+            case .work:                            sidebarSelection = .work
             }
         }
         .tint(BeagleTheme.truthObserved)
@@ -479,6 +457,4 @@ struct RootView: View {
             return .stale
         }
     }
-
 }
-

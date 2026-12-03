@@ -84,7 +84,7 @@ struct BeagleSurface: View {
     var body: some View {
         surfaceRoot
             .onChange(of: deepLink.pending) { _, _ in
-                // The Companion honours its own destinations (.work, .chat, .fundo, .sintese); Frota/Oficina belong
+                // The Companion honours its own destinations (.work, .chat, .deepExploration, .dailySynthesis); Fleet/Workshop belong
                 // to the macOS Mission Control / iPad sidebar and are left parked for them.
                 switch deepLink.pending {
                 case .work:
@@ -93,10 +93,10 @@ struct BeagleSurface: View {
                 case .capture:
                     _ = deepLink.consume()
                     activeSheet = .capture
-                case .fundo:
+                case .deepExploration:
                     _ = deepLink.consume()
                     activeSheet = .deepExploration
-                case .sintese:
+                case .dailySynthesis:
                     _ = deepLink.consume()
                     activeSheet = .dailySynthesis
                 case .chat:
@@ -235,7 +235,7 @@ struct BeagleSurface: View {
         case .capture:
             captureSheet
         case .agora:
-            AgoraDetailView(sky: spaceWeather.latest, summary: physio.summary) { prompt in
+            NowDetailView(sky: spaceWeather.latest, summary: physio.summary) { prompt in
                 Task { await conversation.sendMessage(prompt) }
             }
         case .memory:
@@ -548,8 +548,8 @@ struct BeagleSurface: View {
                 ChatMessage(role: .user, content: "Me lembra do que combinamos ontem?"),
                 ChatMessage(
                     role: .assistant,
-                    content: PisoLocal.frase(.servidorMudo),
-                    source: PisoLocal.fonte(.servidorMudo)
+                    content: LocalFloor.fallbackMessage(.serverSilent),
+                    source: LocalFloor.sourceTag(.serverSilent)
                 ),
             ])
         } else if ProcessInfo.processInfo.arguments.contains("--demo-chat") {

@@ -2,129 +2,86 @@
 import SwiftUI
 import BeagleCore
 
-// SESSÃO — dirigir uma lane sem terminal.
-//
-// A tela responde "o que está acontecendo aqui, e o que você precisa decidir". Não é chat: os
-// elementos de primeira classe são TURNO, FERRAMENTA, DIFF e PEDIDO. Uma bolha de conversa
-// humana teria que engolir diff e aprovação como anexo, que é a forma exata do "nem uma coisa
-// nem outra" que motivou esta rodada.
-//
-// Três regras de composição:
-//   1. **Uma trilha à esquerda.** Tudo pendura no mesmo eixo vertical, com um marcador por tipo.
-//      O olho desce a trilha em vez de saltar entre caixas — é como se lê um log e como se lê uma
-//      conversa, e aqui é as duas coisas.
-//   2. **Texto do agente em largura de leitura.** Prosa a 1180px de largura não se lê; o bloco de
-//      fala tem teto. Diff e comando NÃO têm — eles são dado, e cortar dado é pior que rolar.
-//   3. **A decisão tem o peso.** O pedido de aprovação é a única coisa com painel, borda e cor.
-//      Se tudo tem destaque, nada tem.
+// SESSION ("Sessão") — steer a protocol lane without attaching a terminal.
 public struct SessionView: View {
     @State private var store: SessionStore
-    @State private var rascunho: String = ""
-    /// O próximo envio GUIA o turno em vez de abrir um novo pedido.
-    @State private var guiando = false
-    @FocusState private var escrevendo: Bool
+    @State private var draftText: String = ""
+    /// Whether the next submission steers the running turn rather than starting a new prompt.
+    @State private var isSteering = false
+    @FocusState private var isComposerFocused: Bool
 
-    /// Trocar de lane recria o store — cursor, turnos e parcial são de UMA sessão, e reaproveitar
-    /// o objeto misturaria a conversa de duas. Quem navega é o dono da cena.
-    private let onTrocarLane: ((String) -> Void)?
-
-    /// As lanes de protocolo, injetadas. A Sessão NÃO descobre roster — ela mostra uma sessão. Quem
-    /// sabe quais lanes existem é o servidor (via `FleetStateClient.loomdRoster`), e quem navega é
-    /// a cena. Deixar a view consultar uma constante global foi o que criou a duplicação que este
-    /// commit paga.
+    private let onSelectLane: ((String) -> Void)?
     private let roster: [String]
-
-    /// O que ESTA lane aceita, segundo o servidor. `nil` = não declarado (lane fora do último
-    /// quadro, ou fonte ainda não respondeu) — e `nil` é o que faz `rotuloDeGuiar`/`dicaDaCaixa`
-    /// não oferecer gesto nenhum. A Sessão não descobre isto sozinha: quem sabe é o
-    /// `FleetStateClient`, e quem alimenta é a cena — mesmo padrão do `roster` acima.
-    private let aceita: Aceita?
-
-    /// O link do `FleetStateClient` — a MESMA fonte que alimenta `aceita`, acima. Existe só para
-    /// distinguir, quando `aceita` é `nil`, "o link está de pé e o quadro desta lane ainda não
-    /// chegou" (transitório) de "o link caiu e é por isso que nada chega" (a caixa de texto
-    /// precisa dizer que a FONTE está muda, não que a lane virou incerta). Sem isto a Sessão não
-    /// tinha referência NENHUMA ao estado do transporte — um socket caído congelava `aceita` em
-    /// `nil` para sempre e a tela continuava dizendo "aguardando o servidor declarar…" como se
-    /// fosse questão de segundos. Ver `SessionStore.razaoSemCapacidadeDeclarada`, que é onde a
-    /// distinção vira texto — pura, testável sem esta view.
-    private let linkDaFrota: FleetStateStore.Link?
-
-    /// O snapshot da Frota — MESMA fonte que alimenta o board, injetado pela cena (mesmo padrão
-    /// de `roster`/`aceita`/`linkDaFrota` acima). Só serve o trilho da coluna esquerda: agrupa
-    /// as lanes do roster em "precisa de você"/"demais" via `SessionStore.railGroups`, que
-    /// reaproveita a regra da Frota em vez de inventar uma segunda. Vazio até o primeiro frame
-    /// chegar — e aí toda lane cai em "demais", que é a leitura honesta de "ainda não sei".
+    private let acceptedCapability: LaneInputCapability?
+    private let fleetLink: FleetStateStore.Link?
     private let lanes: [LaneSnapshot]
 
-    /// Pra onde a coluna do meio deve rolar — o inspetor de mudanças escreve aqui quando o
-    /// operador clica numa mudança, e a trilha lê. É a "seleção cruzada" entre as duas colunas:
-    /// nenhum estado de seleção compartilhado, só um alvo de rolagem — a trilha continua sendo a
-    /// única fonte de verdade do que está desenhado.
-    @State private var scrollAlvo: Int?
+    /// Cross-column scroll target driven by clicking an item in the changes inspector.
+    @State private var scrollTarget: Int?
 
-    public init(store: SessionStore, roster: [String] = FleetEndpoint.loomdLanes,
-                lanes: [LaneSnapshot] = [],
-                aceita: Aceita? = nil, linkDaFrota: FleetStateStore.Link? = nil,
-                onTrocarLane: ((String) -> Void)? = nil) {
+    public init(
+        store: SessionStore,
+        roster: [String] = FleetEndpoint.loomdLanes,
+        lanes: [LaneSnapshot] = [],
+        acceptedCapability: LaneInputCapability? = nil,
+        fleetLink: FleetStateStore.Link? = nil,
+        onSelectLane: ((String) -> Void)? = nil
+    ) {
         _store = State(initialValue: store)
         self.roster = roster
         self.lanes = lanes
-        self.aceita = aceita
-        self.linkDaFrota = linkDaFrota
-        self.onTrocarLane = onTrocarLane
+        self.acceptedCapability = acceptedCapability
+        self.fleetLink = fleetLink
+        self.onSelectLane = onSelectLane
     }
 
-    public init(lane: String, roster: [String] = FleetEndpoint.loomdLanes,
-                lanes: [LaneSnapshot] = [],
-                aceita: Aceita? = nil, linkDaFrota: FleetStateStore.Link? = nil,
-                onTrocarLane: ((String) -> Void)? = nil) {
+    public init(
+        lane: String,
+        roster: [String] = FleetEndpoint.loomdLanes,
+        lanes: [LaneSnapshot] = [],
+        acceptedCapability: LaneInputCapability? = nil,
+        fleetLink: FleetStateStore.Link? = nil,
+        onSelectLane: ((String) -> Void)? = nil
+    ) {
         _store = State(initialValue: SessionStore(lane: lane))
         self.roster = roster
         self.lanes = lanes
-        self.aceita = aceita
-        self.linkDaFrota = linkDaFrota
-        self.onTrocarLane = onTrocarLane
+        self.acceptedCapability = acceptedCapability
+        self.fleetLink = fleetLink
+        self.onSelectLane = onSelectLane
     }
 
     public var body: some View {
         HStack(spacing: 0) {
-            trilhoDeLanes
+            laneRail
             Divider().overlay(BeagleTheme.hairline)
             VStack(spacing: 0) {
-                cabecalho
+                headerView
                 Divider().overlay(BeagleTheme.hairline)
-                trilha
-                if let n = store.note { recusa(n) }
-                compositor
+                timelineScrollView
+                if let n = store.note { refusalBanner(n) }
+                composerView
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider().overlay(BeagleTheme.hairline)
-            inspetorDeMudancas
+            changesInspector
         }
         .background(BeagleTheme.surface0)
-        // O Mission Control é escuro por decisão, e `BeagleTheme` resolve por aparência: sem
-        // carimbar o esquema aqui, um Mac em modo claro renderizava texto claro sobre fundo
-        // claro. Apareceu no primeiro retrato — e não teria aparecido em nenhum teste de lógica.
         .environment(\.colorScheme, .dark)
         .onAppear { store.start() }
         .onDisappear { store.stop() }
     }
 
-    // MARK: - Coluna esquerda: o trilho de lanes
+    // MARK: - Left column: lane rail
 
-    /// Substitui o `Menu` que existia no cabeçalho: aqui a lane ativa tem posição fixa no olho,
-    /// não um rótulo que só aparece depois de clicar. Com uma lane só o trilho ainda aparece —
-    /// diferente do `Menu` antigo (que sumia com uma lane só), porque agora ele não é SÓ um
-    /// seletor: é onde a identidade espacial de "qual lane" mora.
-    private var trilhoDeLanes: some View {
-        let grupos = SessionStore.railGroups(roster: roster, lanes: lanes)
+    private var laneRail: some View {
+        let groups = SessionStore.railGroups(roster: roster, lanes: lanes)
         return ScrollView {
             VStack(alignment: .leading, spacing: BeagleSpacing.sm) {
-                if !grupos.precisa.isEmpty {
-                    secaoDoTrilho("precisa de você", grupos.precisa)
+                if !groups.needsAttention.isEmpty {
+                    railSection("precisa de você", groups.needsAttention)
                 }
-                secaoDoTrilho(grupos.precisa.isEmpty ? "lanes" : "demais", grupos.demais)
+                railSection(groups.needsAttention.isEmpty ? "lanes" : "demais", groups.others)
             }
             .padding(BeagleSpacing.xs)
         }
@@ -132,29 +89,26 @@ public struct SessionView: View {
         .background(BeagleTheme.surface1)
     }
 
-    private func secaoDoTrilho(_ titulo: String, _ sids: [String]) -> some View {
+    private func railSection(_ title: String, _ sids: [String]) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(titulo.uppercased())
+            Text(title.uppercased())
                 .font(.system(size: 9, weight: .semibold))
                 .tracking(0.6)
                 .foregroundStyle(BeagleTheme.textTertiary)
                 .padding(.horizontal, 6).padding(.top, 6).padding(.bottom, 2)
-            ForEach(sids, id: \.self) { sid in linhaDoTrilho(sid) }
+            ForEach(sids, id: \.self) { sid in railRow(sid) }
         }
     }
 
-    /// Identidade (ponto de família) + estado (glifo, nunca cor de família — ver
-    /// `BeagleTheme.familyColor`) + nome. A lane ATIVA ganha fundo, não cor de texto: a mesma
-    /// disciplina que já vale para o resto do app.
-    private func linhaDoTrilho(_ sid: String) -> some View {
-        let ativa = sid == store.lane
+    private func railRow(_ sid: String) -> some View {
+        let active = sid == store.lane
         let snapshot = lanes.first { $0.sid == sid }
-        return Button { onTrocarLane?(sid) } label: {
+        return Button { onSelectLane?(sid) } label: {
             HStack(spacing: 6) {
                 Circle().fill(BeagleTheme.familyColor(LaneFamily.of(sid))).frame(width: 6, height: 6)
                 Text(sid)
-                    .font(.system(size: 12, weight: ativa ? .semibold : .regular, design: .monospaced))
-                    .foregroundStyle(ativa ? BeagleTheme.textPrimary : BeagleTheme.textSecondary)
+                    .font(.system(size: 12, weight: active ? .semibold : .regular, design: .monospaced))
+                    .foregroundStyle(active ? BeagleTheme.textPrimary : BeagleTheme.textSecondary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if let s = snapshot {
@@ -164,7 +118,7 @@ public struct SessionView: View {
                 }
             }
             .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(ativa ? BeagleTheme.surface2 : Color.clear)
+            .background(active ? BeagleTheme.surface2 : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: BeagleRadius.sm))
             .contentShape(Rectangle())
         }
@@ -172,14 +126,10 @@ public struct SessionView: View {
         .help(snapshot?.detail ?? sid)
     }
 
-    // MARK: - Coluna direita: o inspetor de mudanças
+    // MARK: - Right column: changes inspector
 
-    /// Toda mudança proposta NESTA sessão, num lugar só de fora da trilha — para achar uma sem
-    /// rolar por turnos que já passaram. Clicar rola a trilha até o turno (`scrollAlvo`); o
-    /// PATCH em si continua morando só na trilha, no `DiffView` de sempre — não um segundo
-    /// renderizador de patch aqui, só um índice para o que já está desenhado.
-    private var inspetorDeMudancas: some View {
-        let comDiff = store.turns.filter(\.hasDiff)
+    private var changesInspector: some View {
+        let turnsWithDiff = store.turns.filter(\.hasDiff)
         return VStack(alignment: .leading, spacing: 0) {
             Text("MUDANÇAS")
                 .font(.system(size: 9, weight: .semibold))
@@ -189,13 +139,13 @@ public struct SessionView: View {
             Divider().overlay(BeagleTheme.hairline)
             ScrollView {
                 VStack(alignment: .leading, spacing: BeagleSpacing.xs) {
-                    if comDiff.isEmpty {
+                    if turnsWithDiff.isEmpty {
                         Text("Nenhuma mudança proposta nesta sessão ainda.")
                             .font(.system(size: 11))
                             .foregroundStyle(BeagleTheme.textTertiary)
                             .padding(BeagleSpacing.sm)
                     } else {
-                        ForEach(comDiff) { turno in linhaDoInspetor(turno) }
+                        ForEach(turnsWithDiff) { turn in inspectorRow(turn) }
                     }
                 }
                 .padding(BeagleSpacing.xs)
@@ -205,27 +155,27 @@ public struct SessionView: View {
         .background(BeagleTheme.surface1)
     }
 
-    private func linhaDoInspetor(_ turno: SessionTurn) -> some View {
-        Button { scrollAlvo = turno.id } label: {
+    private func inspectorRow(_ turn: SessionTurn) -> some View {
+        Button { scrollTarget = turn.id } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
-                    Text("turno \(numeroDoTurno(turno))")
+                    Text("turno \(turnNumber(turn))")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(BeagleTheme.textTertiary)
-                    if turno.requiresApproval {
+                    if turn.requiresApproval {
                         Image(systemName: "hand.raised.fill")
                             .font(.system(size: 8))
                             .foregroundStyle(BeagleTheme.accent)
                     }
                 }
-                if let pedido = turno.prompt {
-                    Text(pedido)
+                if let prompt = turn.prompt {
+                    Text(prompt)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(BeagleTheme.textPrimary)
                         .lineLimit(2)
                 }
-                ForEach(arquivosMudados(turno), id: \.self) { arq in
-                    Text(arq)
+                ForEach(changedFiles(turn), id: \.self) { file in
+                    Text(file)
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(BeagleTheme.textSecondary)
                         .lineLimit(1).truncationMode(.head)
@@ -238,44 +188,34 @@ public struct SessionView: View {
         .buttonStyle(.plain)
     }
 
-    /// A mesma numeração de `conteudo` — conta PEDIDOS, não blocos. Duplicar a fórmula em vez de
-    /// expor o índice do `ForEach` porque o inspetor não tem acesso ao índice ali: é outra
-    /// coluna, olhando o mesmo `store.turns`.
-    private func numeroDoTurno(_ turno: SessionTurn) -> Int {
-        guard let i = store.turns.firstIndex(where: { $0.id == turno.id }) else { return 0 }
+    private func turnNumber(_ turn: SessionTurn) -> Int {
+        guard let i = store.turns.firstIndex(where: { $0.id == turn.id }) else { return 0 }
         return store.turns.prefix(i + 1).filter { $0.prompt != nil }.count
     }
 
-    /// Os arquivos que este turno tocou, sem abrir o `DiffView` — só o cabeçalho `+++ b/` de
-    /// cada patch do turno. Mesmo parsing do `DiffView.arquivos`, sobre os patches deste turno
-    /// em vez de um patch só; não vale extrair uma função compartilhada para três linhas.
-    private func arquivosMudados(_ turno: SessionTurn) -> [String] {
-        var arquivos: [String] = []
-        for passo in turno.steps {
+    private func changedFiles(_ turn: SessionTurn) -> [String] {
+        var files: [String] = []
+        for step in turn.steps {
             let patch: String?
-            switch passo {
+            switch step {
             case .diff(_, let p, _): patch = p
             case .approval(_, _, _, let d, _): patch = d
             default: patch = nil
             }
             guard let patch else { continue }
-            for linha in patch.split(separator: "\n") where linha.hasPrefix("+++ b/") {
-                let arq = String(linha.dropFirst(6))
-                if !arquivos.contains(arq) { arquivos.append(arq) }
+            for line in patch.split(separator: "\n") where line.hasPrefix("+++ b/") {
+                let file = String(line.dropFirst(6))
+                if !files.contains(file) { files.append(file) }
             }
         }
-        return arquivos
+        return files
     }
 
-    // MARK: - Cabeçalho
+    // MARK: - Header
 
-    /// Interno (não privado) pelo mesmo motivo que `conteudo`: o retrato o renderiza sozinho.
-    /// É o único lugar onde a lane exibida vira pixel, e portanto o único ponto onde dá para
-    /// PROVAR em imagem que a Sessão está de fato na lane escolhida.
-    var cabecalho: some View {
+    /// `internal` seam so `SessionSnapshotTests` can rasterize the header directly.
+    var headerView: some View {
         HStack(spacing: BeagleSpacing.sm) {
-            // Quem troca de lane agora é o trilho da coluna esquerda — ele tem posição fixa no
-            // olho, e um `Menu` aqui em cima seria um segundo seletor para a mesma decisão.
             Text(store.lane)
                 .font(.system(.headline, weight: .semibold))
                 .foregroundStyle(BeagleTheme.textPrimary)
@@ -283,23 +223,20 @@ public struct SessionView: View {
                 .font(.caption2)
                 .foregroundStyle(BeagleTheme.textTertiary)
             Spacer()
-            // A procedência fica visível o tempo todo, como no resto da plataforma: esta tela SÓ
-            // existe para lane medida. Um dia haverá lane de tela ao lado, e a diferença precisa
-            // estar dita antes de alguém perguntar.
             Label("medido no protocolo", systemImage: "circle.fill")
                 .labelStyle(.titleAndIcon)
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(BeagleTheme.truthObserved)
                 .imageScale(.small)
-            if store.isTurnActive { controlesDoTurno }
-            estadoDoFio
+            if store.isTurnActive { turnControls }
+            linkStatusView
         }
         .padding(.horizontal, BeagleSpacing.md)
         .padding(.vertical, BeagleSpacing.sm)
     }
 
     @ViewBuilder
-    private var estadoDoFio: some View {
+    private var linkStatusView: some View {
         switch store.link {
         case .live:
             if let at = store.lastPollAt {
@@ -309,30 +246,22 @@ public struct SessionView: View {
             }
         case .idle:
             Text("parada").font(.caption2).foregroundStyle(BeagleTheme.textTertiary)
-        case .failed(let porque):
-            // O motivo do servidor, verbatim. Ele sabe se a fonte caiu ou se a lane é de tela.
-            Label(porque, systemImage: "exclamationmark.triangle.fill")
+        case .failed(let reason):
+            Label(reason, systemImage: "exclamationmark.triangle.fill")
                 .font(.caption2)
                 .foregroundStyle(BeagleTheme.stateError)
                 .lineLimit(1)
         }
     }
 
-    /// Só aparecem com turno correndo — um botão de parar numa lane parada é um botão que
-    /// falha, e o servidor recusaria com 409.
-    ///
-    /// GUIAR vem primeiro, e não por ordem de leitura: interromper joga fora o que o agente já
-    /// fez, guiar aproveita. Quando as duas servem, a barata tem que ser a mais fácil de achar.
-    private var controlesDoTurno: some View {
+    private var turnControls: some View {
         HStack(spacing: 6) {
-            // `nil` = a lane não redireciona nem enfileira (somente leitura, ou capacidade não
-            // declarada) — e aí não há gesto de guiar para oferecer, botão nenhum.
-            if let rotulo = SessionStore.rotuloDeGuiar(aceita) {
+            if let label = SessionStore.guidanceActionLabel(acceptedCapability) {
                 Button {
-                    guiando = true
-                    escrevendo = true
+                    isSteering = true
+                    isComposerFocused = true
                 } label: {
-                    Label(rotulo, systemImage: "arrow.triangle.branch")
+                    Label(label, systemImage: "arrow.triangle.branch")
                         .font(.system(size: 11, weight: .medium))
                 }
                 .buttonStyle(.plain)
@@ -341,7 +270,7 @@ public struct SessionView: View {
             }
 
             Button {
-                Task { await store.turno(interromper: true) }
+                Task { await store.controlTurn(interrupt: true) }
             } label: {
                 Label("Parar", systemImage: "stop.circle")
                     .font(.system(size: 11, weight: .medium))
@@ -353,54 +282,45 @@ public struct SessionView: View {
         .disabled(store.isSending)
     }
 
-    // MARK: - A trilha
+    // MARK: - Timeline
 
-    private var trilha: some View {
-        ScrollViewReader { leitor in
+    private var timelineScrollView: some View {
+        ScrollViewReader { proxy in
             ScrollView {
-                conteudo
+                contentView
                     .padding(.horizontal, BeagleSpacing.md)
                     .padding(.vertical, BeagleSpacing.md)
             }
             .onChange(of: store.steps.count) { _, _ in
-                withAnimation(BeagleMotion.fast) { leitor.scrollTo("fim", anchor: .bottom) }
+                withAnimation(BeagleMotion.fast) { proxy.scrollTo("bottom", anchor: .bottom) }
             }
-            // O inspetor de mudanças (coluna direita) escreve aqui ao clicar num item — a
-            // "seleção cruzada" entre as duas colunas é só isto: rolar até o turno, nada de
-            // segundo estado de seleção para as duas colunas concordarem entre si.
-            .onChange(of: scrollAlvo) { _, alvo in
-                guard let alvo else { return }
-                withAnimation(BeagleMotion.fast) { leitor.scrollTo(alvo, anchor: .top) }
+            .onChange(of: scrollTarget) { _, target in
+                guard let target else { return }
+                withAnimation(BeagleMotion.fast) { proxy.scrollTo(target, anchor: .top) }
             }
         }
     }
 
-    /// Separado do `ScrollView` pelo mesmo motivo da Frota: `ImageRenderer` propõe altura
-    /// infinita ao filho de um scroll e devolve branco. Assim a tela é retratável sozinha.
-    var conteudo: some View {
+    /// `internal` seam so `SessionSnapshotTests` can rasterize the timeline without `ScrollView`.
+    var contentView: some View {
         LazyVStack(alignment: .leading, spacing: BeagleSpacing.md) {
-            if store.steps.isEmpty && store.streaming == nil { vazio }
-            // 🚨 A numeração conta PEDIDOS, não blocos. Com `i + 1`, uma sessão retomada fazia o
-            // primeiro turno com pedido sair como "turno 2" — o bloco "antes", que não tem pedido,
-            // consumia o número 1. Apareceu no retrato, e é o tipo de erro que faz alguém procurar
-            // um turno 1 que nunca existiu.
-            ForEach(Array(store.turns.enumerated()), id: \.element.id) { i, turno in
-                TurnoView(turno: turno,
-                          numero: store.turns.prefix(i + 1).filter { $0.prompt != nil }.count,
-                          emCurso: i == store.turns.count - 1 && store.isTurnActive,
-                          enviando: store.isSending,
-                          onAprovar: { allow in Task { await store.approve(allow) } })
-                    // Alvo do `scrollAlvo` que o inspetor de mudanças usa — sem isto o
-                    // `scrollTo(turno.id)` não tem para onde ir.
-                    .id(turno.id)
+            if store.steps.isEmpty && store.streaming == nil { emptyState }
+            ForEach(Array(store.turns.enumerated()), id: \.element.id) { i, turn in
+                SessionTurnView(
+                    turn: turn,
+                    number: store.turns.prefix(i + 1).filter { $0.prompt != nil }.count,
+                    isActive: i == store.turns.count - 1 && store.isTurnActive,
+                    isSending: store.isSending,
+                    onApprove: { allow in Task { await store.approve(allow) } }
+                )
+                .id(turn.id)
             }
-            if let parcial = store.streaming { escrevendoAgora(parcial) }
-            Color.clear.frame(height: 1).id("fim")
+            if let partial = store.streaming { streamingRow(partial) }
+            Color.clear.frame(height: 1).id("bottom")
         }
     }
 
-    /// Vazio explica e oferece a próxima ação — nunca uma tela em branco.
-    private var vazio: some View {
+    private var emptyState: some View {
         VStack(alignment: .leading, spacing: BeagleSpacing.xs) {
             Text("Nenhum turno ainda nesta sessão.")
                 .font(.callout).foregroundStyle(BeagleTheme.textSecondary)
@@ -410,26 +330,24 @@ public struct SessionView: View {
         .padding(.vertical, BeagleSpacing.lg)
     }
 
-    /// A mensagem chegando. O cursor pisca para separar "está escrevendo" de "acabou e ficou
-    /// curto" — dois estados que, parados, são idênticos na tela.
-    private func escrevendoAgora(_ texto: String) -> some View {
-        Trilho(marcador: "●", cor: BeagleTheme.accent) {
+    private func streamingRow(_ text: String) -> some View {
+        TimelineRail(marker: "●", color: BeagleTheme.accent) {
             HStack(alignment: .lastTextBaseline, spacing: 2) {
-                Text(texto)
+                Text(text)
                     .font(.system(.body))
                     .foregroundStyle(BeagleTheme.textPrimary)
                     .textSelection(.enabled)
-                Cursor()
+                StreamingCursorView()
             }
             .frame(maxWidth: 720, alignment: .leading)
         }
     }
 
-    private func recusa(_ texto: String) -> some View {
+    private func refusalBanner(_ text: String) -> some View {
         HStack(alignment: .top, spacing: BeagleSpacing.xs) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(BeagleTheme.stateError)
-            Text(texto)
+            Text(text)
                 .font(.footnote)
                 .foregroundStyle(BeagleTheme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -440,97 +358,76 @@ public struct SessionView: View {
         .padding(.horizontal, BeagleSpacing.md)
     }
 
-    // MARK: - Compositor
+    // MARK: - Composer
 
     @ViewBuilder
-    private var compositor: some View {
-        // `nil` = a caixa não existe. Não desabilitada: AUSENTE — controle morto sem explicação é
-        // o defeito que esta casa já pagou para aprender. `claude-1/2/3` são tail: o loomd só LÊ,
-        // e `POST /prompt` devolve 404. A linha abaixo diz onde falar com a lane, em vez disso.
-        if let dica = SessionStore.dicaDaCaixa(aceita) {
+    private var composerView: some View {
+        if let placeholder = SessionStore.composerPlaceholder(acceptedCapability) {
             HStack(alignment: .bottom, spacing: BeagleSpacing.sm) {
-                TextField(guiando ? dica : "pedir a \(store.lane)…", text: $rascunho, axis: .vertical)
+                TextField(isSteering ? placeholder : "pedir a \(store.lane)…", text: $draftText, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1...6)
                     .font(.system(.body))
                     .foregroundStyle(BeagleTheme.textPrimary)
-                    .focused($escrevendo)
+                    .focused($isComposerFocused)
                     .padding(.horizontal, BeagleSpacing.sm)
                     .padding(.vertical, 7)
                     .background(
                         RoundedRectangle(cornerRadius: BeagleRadius.md).fill(BeagleTheme.surface2)
                     )
-                    .onSubmit(enviar)
+                    .onSubmit(submitDraft)
 
-                Button(action: enviar) {
+                Button(action: submitDraft) {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 13, weight: .bold))
                         .frame(width: 26, height: 26)
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(podeEnviar ? BeagleTheme.surface0 : BeagleTheme.textTertiary)
+                .foregroundStyle(canSend ? BeagleTheme.surface0 : BeagleTheme.textTertiary)
                 .background(
-                    Circle().fill(podeEnviar ? BeagleTheme.accent : BeagleTheme.surface2)
+                    Circle().fill(canSend ? BeagleTheme.accent : BeagleTheme.surface2)
                 )
-                .disabled(!podeEnviar)
+                .disabled(!canSend)
                 .keyboardShortcut(.return, modifiers: .command)
                 .help("Enviar (⌘↩)")
             }
             .padding(BeagleSpacing.md)
             .background(BeagleTheme.surface1)
         } else {
-            semCaixaView
+            missingComposerView
                 .padding(BeagleSpacing.md)
                 .background(BeagleTheme.surface1)
         }
     }
 
-    /// Escolhe entre as duas razões de não haver caixa. `SessionStore.semCaixa` já fez a
-    /// distinção; aqui só se escolhe a subview — nenhuma lógica nova.
     @ViewBuilder
-    private var semCaixaView: some View {
-        switch SessionStore.semCaixa(aceita) {
-        case .somenteObservada: apenasObservada
-        case .capacidadeDesconhecida: capacidadeDesconhecidaView
-        case nil:
-            // Não deveria ocorrer: só se chega aqui quando `dicaDaCaixa(aceita)` já é `nil`, e
-            // `semCaixa`/`dicaDaCaixa` cobrem os mesmos quatro casos de `Aceita?` em espelho.
-            EmptyView()
+    private var missingComposerView: some View {
+        switch SessionStore.missingComposerReason(acceptedCapability) {
+        case .readOnlyObserved: readOnlyBanner
+        case .capabilityUnknown: unknownCapabilityView
+        case nil: EmptyView()
         }
     }
 
-    /// A ponte entre `semCaixa == .capacidadeDesconhecida` e as DUAS razões possíveis: link vivo
-    /// (transitório, o texto de sempre) ou link caído (a fonte está muda — dizer para outra
-    /// coisa). A decisão em si é `SessionStore.razaoSemCapacidadeDeclarada`, pura; aqui só se
-    /// escolhe a subview, igual `semCaixaView` faz para os quatro casos de `Aceita?`.
     @ViewBuilder
-    private var capacidadeDesconhecidaView: some View {
-        switch SessionStore.razaoSemCapacidadeDeclarada(link: linkDaFrota) {
-        case .transitorio: capacidadeDesconhecida
-        case .linkCaido(let motivo): linkCaido(motivo)
+    private var unknownCapabilityView: some View {
+        switch SessionStore.unknownCapabilityCause(link: fleetLink) {
+        case .transient: awaitingCapabilityBanner
+        case .linkDown(let reason): linkDownBanner(reason)
         }
     }
 
-    /// O link caiu: a caixa não existe porque a FONTE emudeceu, não porque a lane é incerta ou
-    /// virou somente-leitura. Mesmo ícone de alerta que `estadoDoFio` usa para `store.link
-    /// .failed`, e o MESMO texto que `FleetStateClient.explicacaoDoLink` já dá à Frota — nenhuma
-    /// string nova, para as duas telas nunca poderem divergir sobre o mesmo fato.
-    private func linkCaido(_ motivo: String) -> some View {
+    private func linkDownBanner(_ reason: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "wifi.slash")
-            Text(motivo)
+            Text(reason)
         }
         .font(.system(size: 12))
         .foregroundStyle(BeagleTheme.stateError)
         .padding(.horizontal, 12).padding(.vertical, 10)
     }
 
-    /// Controle morto sem explicação é o defeito que esta casa já pagou para aprender. A lane está
-    /// viva e o loomd a lê; o caminho para dirigi-la existe, só não é aqui.
-    ///
-    /// Só para `.somenteLeitura` — o servidor DECLAROU que é tail. Ver `capacidadeDesconhecida`
-    /// para o caso em que ninguém disse nada ainda.
-    private var apenasObservada: some View {
+    private var readOnlyBanner: some View {
         HStack(spacing: 8) {
             Image(systemName: "eye")
             Text("observada pelo transcript — fale com ela pelo terminal")
@@ -540,12 +437,7 @@ public struct SessionView: View {
         .padding(.horizontal, 12).padding(.vertical, 10)
     }
 
-    /// 🚨 `nil` não é `.somenteLeitura`. Não sei ≠ é de leitura. Afirmar "observada pelo
-    /// transcript" sobre uma lane de codex que só não teve o quadro entregue ainda é a mesma
-    /// mentira que esta fatia existe para matar, invertida: negar um gesto que existe. Este texto
-    /// não afirma NADA sobre a natureza da lane — só que o servidor ainda não falou, e que isso é
-    /// transitório.
-    private var capacidadeDesconhecida: some View {
+    private var awaitingCapabilityBanner: some View {
         HStack(spacing: 8) {
             Image(systemName: "questionmark.circle")
             Text("aguardando o servidor declarar o que esta lane aceita…")
@@ -555,23 +447,21 @@ public struct SessionView: View {
         .padding(.horizontal, 12).padding(.vertical, 10)
     }
 
-    private var podeEnviar: Bool {
-        !store.isSending && !rascunho.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    private var canSend: Bool {
+        !store.isSending && !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private func enviar() {
-        guard podeEnviar else { return }
-        let t = rascunho
-        rascunho = ""
-        let guiar = guiando
-        guiando = false
+    private func submitDraft() {
+        guard canSend else { return }
+        let text = draftText
+        draftText = ""
+        let steer = isSteering
+        isSteering = false
         Task {
-            // Se o servidor recusar, `note` acende e o texto volta para o campo: um pedido que
-            // não chegou não pode sumir da tela junto com o que ele dizia.
-            let ok = guiar
-                ? await store.turno(interromper: false, texto: t)
-                : await store.send(t)
-            if !ok { rascunho = t; guiando = guiar }
+            let ok = steer
+                ? await store.controlTurn(interrupt: false, text: text)
+                : await store.send(text)
+            if !ok { draftText = text; isSteering = steer }
         }
     }
 }

@@ -2,25 +2,16 @@
 import AppKit
 import SwiftUI
 
-/// A barra lateral do Mission Control, em AppKit de verdade — não SwiftUI.
-///
-/// 🚨 Existe porque o clique na barra lateral (primeiro `List(selection:)`, depois `Button`)
-/// trava DEPOIS que um terminal é tocado uma vez — medido: a partir daí `AXSelected` da linha
-/// nem mudava mais com o clique. É a MESMA regressão de macOS 26.2 (`NSHostingView` empilhado
-/// engolindo evento de mouse) que já forçou `TerminalDaFrota` a existir — só que aqui ela vaza
-/// pra fora do terminal e trava o resto da janela. Onde SwiftUI não garante entrega de evento,
-/// AppKit direto resolve — mesma lição, aplicada de novo.
-///
-/// `mouseDown` é tratado AQUI, na própria `NSView`, sem passar pela ponte de hospedagem do
-/// SwiftUI — é essa ponte, empilhada com a do terminal, que estava comendo o evento.
+/// Native AppKit sidebar for Sounio Mission Control (`NSView` with direct `mouseDown` handling
+/// so stacked `NSHostingView` terminal views cannot swallow sidebar clicks).
 final class SidebarNativeView: NSView {
-    var sections: [Section] = [] { didSet { needsLayout = true; needsDisplay = true } }
-    var selected: Section? { didSet { needsDisplay = true } }
-    var onSelect: ((Section) -> Void)?
+    var sections: [MissionControlSection] = [] { didSet { needsLayout = true; needsDisplay = true } }
+    var selected: MissionControlSection? { didSet { needsDisplay = true } }
+    var onSelect: ((MissionControlSection) -> Void)?
 
-    private var rowFrames: [(section: Section, frame: NSRect)] = []
+    private var rowFrames: [(section: MissionControlSection, frame: NSRect)] = []
     private let rowHeight: CGFloat = 46
-    private var hovered: Section?
+    private var hovered: MissionControlSection?
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -99,10 +90,8 @@ final class SidebarNativeView: NSView {
         )
     }
 
-    // MARK: - Acessibilidade
-    // Cada linha vira um elemento de botão de verdade para VoiceOver — sem isto um NSView
-    // desenhado à mão é invisível para leitor de tela, o mesmo apagamento que o app já evita em
-    // outras telas (ver os `.accessibilityLabel` explícitos na Frota).
+    // MARK: - Accessibility
+
     override func accessibilityChildren() -> [Any]? {
         rowFrames.map { s, frame in
             let el = SidebarRowAccessibilityElement(section: s) { [weak self] chosen in
@@ -117,14 +106,15 @@ final class SidebarNativeView: NSView {
             return el
         }
     }
+
     override func isAccessibilityElement() -> Bool { false }
 }
 
 private final class SidebarRowAccessibilityElement: NSAccessibilityElement {
-    private let section: Section
-    private let onPress: (Section) -> Void
+    private let section: MissionControlSection
+    private let onPress: (MissionControlSection) -> Void
 
-    init(section: Section, onPress: @escaping (Section) -> Void) {
+    init(section: MissionControlSection, onPress: @escaping (MissionControlSection) -> Void) {
         self.section = section
         self.onPress = onPress
         super.init()
@@ -136,13 +126,11 @@ private final class SidebarRowAccessibilityElement: NSAccessibilityElement {
     }
 }
 
-/// A ponte SwiftUI — fina de propósito. Toda a lógica de clique/desenho mora na `NSView` acima;
-/// isto só espelha `sections`/`selection` para dentro e fora.
-struct SidebarNative: NSViewRepresentable {
-    let sections: [Section]
-    @Binding var selection: Section
+struct SidebarNativeRepresentable: NSViewRepresentable {
+    let sections: [MissionControlSection]
+    @Binding var selection: MissionControlSection
 
-    init(sections: [Section], selection: Binding<Section>) {
+    init(sections: [MissionControlSection], selection: Binding<MissionControlSection>) {
         self.sections = sections
         self._selection = selection
     }
@@ -157,10 +145,6 @@ struct SidebarNative: NSViewRepresentable {
 
     func updateNSView(_ v: SidebarNativeView, context: Context) {
         v.sections = sections
-        // Só escreve quando DIVERGE do que a NSView já tem: escrever sempre faria todo re-render
-        // do SwiftUI (inclusive de OUTRA seção do app) invalidar o `selected` no meio de um
-        // clique que a própria NSView acabou de aplicar — a NSView é quem manda no seu estado
-        // visual; o binding só entra quando a mudança veio de FORA (⌘1-4, notificação).
         if v.selected != selection { v.selected = selection }
     }
 }

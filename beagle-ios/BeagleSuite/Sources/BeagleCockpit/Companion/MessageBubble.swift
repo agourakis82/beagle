@@ -39,14 +39,14 @@ struct MessageBubble: View {
         }
     }
 
-    /// Âmbar do desenho da presença — a mesma brasa do ancestral de luz.
-    static let marcaAmbar = Color(red: 0.78, green: 0.48, blue: 0.29)
+    /// Amber presence accent — the warm ember of the light ancestor.
+    static let amberAccent = Color(red: 0.78, green: 0.48, blue: 0.29)
 
     private var isUser: Bool { message.role == .user }
     /// The text the user actually reads (the companion's note is stripped out) — what we copy,
     /// share, or send to Go-Deeper.
-    /// A boca. Opcional: a bolha existe em telas que não tocam áudio.
-    var voz: CompanionVoice?
+    /// Optional speech output: bubbles also render on screens without audio playback.
+    var voiceOutput: CompanionVoice?
 
     private var displayedText: String { isUser ? message.content : parsed.message }
 
@@ -75,31 +75,31 @@ struct MessageBubble: View {
                 }
                 if !isUser, !isThinking, !message.isProvisional {
                     let provenance = groundingLabel
-                    let mostrarBotaoVoz = voz != nil && (
+                    let showVoiceButton = voiceOutput != nil && (
                         isLast
-                        || (voz?.estaFalando(message.id.uuidString) == true)
-                        || (voz?.estaBuscando(message.id.uuidString) == true)
+                        || (voiceOutput?.isSpeaking(message.id.uuidString) == true)
+                        || (voiceOutput?.isFetching(message.id.uuidString) == true)
                     )
-                    let quedaDoTurno = PisoLocal.motivo(daFonte: message.source)
-                    if provenance != nil || mostrarBotaoVoz || quedaDoTurno != nil {
+                    let floorReason = LocalFloor.reason(fromSource: message.source)
+                    if provenance != nil || showVoiceButton || floorReason != nil {
                         // At accessibility sizes the row stacks: side by side, the reason got
                         // squeezed into a ~97pt column and hyphenated mid-word.
                         let footerLayout = dynamicTypeSize.isAccessibilitySize
                             ? AnyLayout(VStackLayout(alignment: .leading, spacing: BeagleSpacing.xxs))
                             : AnyLayout(HStackLayout(spacing: BeagleSpacing.xs))
                         footerLayout {
-                            if let quedaDoTurno {
+                            if let floorReason {
                                 // The floor phrase stays his voice; this says, outside it, that
                                 // the turn failed and offers the way back.
                                 FloorFailureChip(
-                                    motivo: quedaDoTurno,
+                                    reason: floorReason,
                                     onRetry: isLast ? onRegenerate : nil
                                 )
                             } else if let provenance {
                                 MemoryProvenanceChip(label: provenance)
                             }
-                            if mostrarBotaoVoz, let voz {
-                                botaoOuvir(voz)
+                            if showVoiceButton, let voiceOutput {
+                                listenButton(voiceOutput)
                             }
                         }
                     }
@@ -133,18 +133,18 @@ struct MessageBubble: View {
             #endif
         }
         Button { activeBubbleSheet = .goDeep } label: { Label("Go Deeper", systemImage: "scope") }
-        if !isUser, let voz {
+        if !isUser, let voiceOutput {
             let id = message.id.uuidString
-            let ativo = voz.estaFalando(id) || voz.estaBuscando(id)
+            let isActive = voiceOutput.isSpeaking(id) || voiceOutput.isFetching(id)
             Button {
                 Task {
-                    if ativo { voz.parar() }
-                    else { await voz.falar(parsed.message, id: id) }
+                    if isActive { voiceOutput.stop() }
+                    else { await voiceOutput.speak(parsed.message, id: id) }
                 }
             } label: {
                 Label(
-                    ativo ? "Parar leitura em voz" : "Ouvir resposta",
-                    systemImage: ativo ? "stop.fill" : "speaker.wave.2"
+                    isActive ? "Parar leitura em voz" : "Ouvir resposta",
+                    systemImage: isActive ? "stop.fill" : "speaker.wave.2"
                 )
             }
         }
@@ -210,30 +210,30 @@ struct MessageBubble: View {
     /// Só na ÚLTIMA e só dele: um botão em cada bolha viraria enfeite, e ouvir
     /// uma resposta de três turnos atrás não é um gesto que alguém faz.
     @ViewBuilder
-    private func botaoOuvir(_ voz: CompanionVoice) -> some View {
-        let falando = voz.estaFalando(message.id.uuidString)
+    private func listenButton(_ voiceOutput: CompanionVoice) -> some View {
+        let isSpeaking = voiceOutput.isSpeaking(message.id.uuidString)
         Button {
             Task {
-                if falando { voz.parar() }
-                else { await voz.falar(parsed.message, id: message.id.uuidString) }
+                if isSpeaking { voiceOutput.stop() }
+                else { await voiceOutput.speak(parsed.message, id: message.id.uuidString) }
             }
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: falando ? "stop.fill" : "speaker.wave.2")
+                Image(systemName: isSpeaking ? "stop.fill" : "speaker.wave.2")
                     .font(BeagleFont.caption.font.weight(.medium))
-                Text(falando ? "parar" : "ouvir")
+                Text(isSpeaking ? "parar" : "ouvir")
                     .font(BeagleFont.caption.font)
             }
             // Secondary, not tertiary: tertiary over the dark aurora fell below legible contrast.
-            .foregroundStyle(falando ? Self.marcaAmbar : BeagleTheme.textSecondary)
+            .foregroundStyle(isSpeaking ? Self.amberAccent : BeagleTheme.textSecondary)
             .padding(.horizontal, 9)
             .frame(minHeight: 44)
-            .contentShape(Rectangle())   // a área toda clicável, não só o glifo
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(voz.buscando)
-        .opacity(voz.buscando && !falando ? 0.45 : 1)
-        .accessibilityLabel(falando ? "Parar de ouvir" : "Ouvir esta resposta")
+        .disabled(voiceOutput.isFetching)
+        .opacity(voiceOutput.isFetching && !isSpeaking ? 0.45 : 1)
+        .accessibilityLabel(isSpeaking ? "Parar de ouvir" : "Ouvir esta resposta")
     }
 
     private var isThinking: Bool { !isUser && message.isStreaming && message.content.isEmpty }
@@ -293,7 +293,7 @@ struct MessageBubble: View {
         .overlay(alignment: .topLeading) {
             if !isUser && !isThinking {
                 Capsule()
-                    .fill(Self.marcaAmbar)
+                    .fill(Self.amberAccent)
                     .frame(width: 2.5, height: 20)
                     .padding(.top, BeagleSpacing.sm + 3)
                     .padding(.leading, 3)
@@ -466,10 +466,10 @@ private struct TypingIndicator: View {
 
 // MARK: - Floor failure chip
 
-/// Shown under a turn that fell to `PisoLocal`'s floor: names what failed and, on the last
+/// Shown under a turn that fell to `LocalFloor`: names what failed and, on the last
 /// turn, offers "tentar de novo". Neutral colors on purpose — it reports, it doesn't alarm.
 private struct FloorFailureChip: View {
-    let motivo: PisoLocal.Motivo
+    let reason: LocalFloor.Reason
     let onRetry: (() -> Void)?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -482,9 +482,9 @@ private struct FloorFailureChip: View {
             : AnyLayout(HStackLayout(spacing: BeagleSpacing.xxs))
         layout {
             HStack(alignment: .firstTextBaseline, spacing: BeagleSpacing.xxs) {
-                Image(systemName: motivo == .semRede ? "wifi.slash" : "exclamationmark.circle")
+                Image(systemName: reason == .offline ? "wifi.slash" : "exclamationmark.circle")
                     .font(BeagleFont.caption.font.weight(.semibold))
-                Text(PisoLocal.rotulo(motivo))
+                Text(LocalFloor.label(reason))
                     .font(BeagleFont.caption.font)
             }
             if let onRetry {
@@ -505,7 +505,7 @@ private struct FloorFailureChip: View {
         .foregroundStyle(BeagleTheme.textSecondary)
         .padding(.leading, BeagleSpacing.xs)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Resposta não chegou: \(PisoLocal.rotulo(motivo))")
+        .accessibilityLabel("Resposta não chegou: \(LocalFloor.label(reason))")
     }
 }
 

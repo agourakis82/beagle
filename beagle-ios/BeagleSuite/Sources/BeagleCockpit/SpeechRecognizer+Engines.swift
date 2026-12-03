@@ -400,9 +400,9 @@ extension SpeechRecognizer {
         // Tocar em `inputNode` força o grafo a resolver a entrada; validar ANTES de
         // `prepare()` troca um crash por uma mensagem. Nunca chame prepare() sem
         // esta checagem.
-        let formatoDeEntrada = engine.inputNode.inputFormat(forBus: 0)
-        let formatoDeEntradaValido = formatoDeEntrada.sampleRate > 0 && formatoDeEntrada.channelCount > 0
-        guard formatoDeEntradaValido else {
+        let inputFormat = engine.inputNode.inputFormat(forBus: 0)
+        let isInputFormatValid = inputFormat.sampleRate > 0 && inputFormat.channelCount > 0
+        guard isInputFormatValid else {
             self.error = "O microfone não abriu (rota de áudio indisponível). Tente de novo; se estiver com fone, desconecte e repita."
             Task.detached(priority: .utility) {
                 await BeagleAudioSessionCoordinator.shared.deactivate()

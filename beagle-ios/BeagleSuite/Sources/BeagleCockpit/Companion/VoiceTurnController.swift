@@ -51,17 +51,16 @@ final class VoiceTurnController {
     private(set) var phase: Phase = .idle
     /// Live partial transcript. Empty until the recognizer produces something.
     var transcript: String { recognizer.transcript }
-    /// Por que a voz não abriu. Era gravado e ninguém lia — o usuário segurava o
-    /// microfone e não acontecia nada, sem uma palavra na tela.
-    var erro: String? { recognizer.error }
+    /// Why voice failed to open. Previously recorded in `recognizer.error` without being
+    /// surfaced in UI, leaving a failed mic hold silent on screen.
+    var error: String? { recognizer.error }
 
-    /// Por que o TOQUE não fez nada. Havia duas saídas mudas — sem mãos-livres e
-    /// fora do estado ocioso — e as duas só vibravam. Vibração não é explicação:
-    /// quem aperta e não vê nada conclui que apertou errado.
-    private(set) var motivoDaRecusa: String?
-    /// Ritmo e pausa do último turno FALADO. Nulo quando ele digitou, e nulo
-    /// depois de um cancelamento — cancelar promete que nada daquele turno sai.
-    var sinalDoUltimoTurno: (wpm: Double?, pausa: Double)? { recognizer.sinalDoUltimoTurno }
+    /// Why a short TAP did nothing (e.g. hands-free unavailable on this device).
+    /// Haptics alone are not an explanation.
+    private(set) var refusalReason: String?
+    /// Speaking rate and pause ratio of the last SPOKEN turn. Nil when typed, and nil
+    /// after cancellation — cancelling promises nothing from that turn leaves the device.
+    var lastTurnSignal: (wpm: Double?, pauseRatio: Double)? { recognizer.lastTurnSignal }
     /// Input loudness 0…1 for the level bar.
     var level: Float { recognizer.level }
     /// True whenever the mic is actually open (either mode).
@@ -167,11 +166,11 @@ final class VoiceTurnController {
             commit()
         case .idle, .denied:
             guard supportsHandsFree else {
-                motivoDaRecusa = "Ditado contínuo indisponível neste aparelho — SEGURE o microfone para falar."
+                refusalReason = "Ditado contínuo indisponível neste aparelho — SEGURE o microfone para falar."
                 haptic(.error)
                 return
             }
-            motivoDaRecusa = nil
+            refusalReason = nil
             await start(latched: true)
         default:
             break
@@ -183,7 +182,7 @@ final class VoiceTurnController {
     /// endpointing is unavailable on the device).
     func startHandsFreeFromShortcut() async {
         guard phase == .idle || phase == .denied else { return }
-        motivoDaRecusa = nil
+        refusalReason = nil
         emptyWindowTimeoutSeconds = nil
         await start(latched: supportsHandsFree)
     }
@@ -195,7 +194,7 @@ final class VoiceTurnController {
     func startContinuousTurn() async -> Bool {
         if isListening { return true }
         guard phase == .idle || phase == .denied else { return false }
-        motivoDaRecusa = nil
+        refusalReason = nil
         emptyWindowTimeoutSeconds = 22
         await start(latched: supportsHandsFree)
         return isListening
