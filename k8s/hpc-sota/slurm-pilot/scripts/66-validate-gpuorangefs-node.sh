@@ -17,7 +17,7 @@ TARGET_NODE="${TARGET_NODE:-r770-proxmox}"
 PARTITION="${PARTITION:-gpu-orangefs}"
 SLURM_NODE_NAME="${SLURM_NODE_NAME:-$(default_slurm_node_name "${TARGET_NODE}")}"
 LOGIN_POD="${LOGIN_POD:-}"
-NETCHECK_IMAGE="${NETCHECK_IMAGE:-ghcr.io/slinkyproject/slurmd:25.11-ubuntu24.04}"
+NETCHECK_IMAGE="${NETCHECK_IMAGE:-192.168.3.207:5003/slurmd-sounio@sha256:8e9ed8a5fcf6683ec87fc2fbde0402802338e0c785cfcfd0104d52593c2399ca}"
 SLURM_SMOKE_TIMEOUT_SEC="${SLURM_SMOKE_TIMEOUT_SEC:-120}"
 SLURM_NODE_WAIT_SEC="${SLURM_NODE_WAIT_SEC:-90}"
 ARTIFACT_ROOT="${ARTIFACT_ROOT:-/orangefs/training/sounio/slurm-smokes}"
@@ -121,6 +121,7 @@ echo "[gate] running ordinary pod netcheck on ${TARGET_NODE}"
 kubectl -n default delete pod "${NETCHECK_POD}" --ignore-not-found >/dev/null 2>&1 || true
 kubectl -n default run "${NETCHECK_POD}" \
   --image="${NETCHECK_IMAGE}" \
+  --image-pull-policy=IfNotPresent \
   --restart=Never \
   --overrides="$(cat <<EOF
 {"spec":{"nodeSelector":{"kubernetes.io/hostname":"${TARGET_NODE}"},"tolerations":[{"key":"sounio.dev/pool","operator":"Equal","value":"gpu-batch","effect":"NoSchedule"},{"key":"sounio.dev/compute","operator":"Equal","value":"heavy","effect":"NoSchedule"}]}}

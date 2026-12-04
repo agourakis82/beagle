@@ -1,0 +1,117 @@
+# Versioned capture of the live CPU-backed Qwen2.5-14B fallback serving llamacpp-a5000
+# on dl380p-proxmox while NVIDIA GPUs run Slurm workloads.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    clusterops.darwin/reason: Temporary CPU placement of the existing Qwen2.5-14B Q4_K_M model while GPUs are occupied
+  name: clusterops-qwen14-cpu
+  namespace: beagle
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: clusterops-qwen14-cpu
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: clusterops-qwen14-cpu
+        clusterops.darwin/backend: cpu
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: dl380p-proxmox
+      restartPolicy: Always
+      securityContext:
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - name: cache
+          persistentVolumeClaim:
+            claimName: hf-cache-a5000-r740
+      containers:
+        - name: llama
+          image: 192.168.3.207:5003/qwen14-cpu-runtime@sha256:26a3ada0c48c8ead62e377b2ece0fa7eab509c070acad60c4c068e1ae53ebac7
+          imagePullPolicy: IfNotPresent
+          command: ["/app/llama-server"]
+          args:
+            - -m
+            - /cache/models--bartowski--Qwen2.5-14B-Instruct-GGUF/snapshots/05244aa5d871c661c80082a15d3bce44714d068d/Qwen2.5-14B-Instruct-Q4_K_M.gguf
+            - --alias
+            - qwen2.5-14b-a5000
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8000"
+            - -ngl
+            - "0"
+            - -c
+            - "12288"
+            - --parallel
+            - "2"
+            - --threads
+            - "8"
+            - --threads-batch
+            - "8"
+            - --jinja
+          env:
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: void
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+              scheme: HTTP
+            periodSeconds: 5
+            timeoutSeconds: 1
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+              scheme: HTTP
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: "8"
+              memory: 24Gi
+            limits:
+              cpu: "8"
+              memory: 24Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: cache
+              mountPath: /cache
+              readOnly: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llamacpp-a5000
+  namespace: beagle
+spec:
+  ports:
+    - name: http
+      port: 8000
+      protocol: TCP
+      targetPort: 8000
+  selector:
+    app: clusterops-qwen14-cpu
+  sessionAffinity: None
+  type: ClusterIP

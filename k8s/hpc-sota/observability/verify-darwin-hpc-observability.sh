@@ -355,6 +355,8 @@ main() {
     check_textfile_age "$prom_ip" "darwin_sounio_abide_runner_metrics_last_emit_unixtime" 900
     check_textfile_age "$prom_ip" "darwin_dl380_r9700_guard_last_emit_unixtime" 600 "10.100.100.5:9100"
     check_metric_eq "$prom_ip" "darwin_dl380_r9700_guard_healthy" 1 "10.100.100.5:9100"
+    check_textfile_age "$prom_ip" "darwin_slurm_gpuorangefs_autoheal_last_run_unixtime" 1800
+    check_metric_eq "$prom_ip" "darwin_slurm_gpuorangefs_autoheal_last_run_success" 1 "10.100.100.2:9100"
     print_firing_alerts
   fi
 

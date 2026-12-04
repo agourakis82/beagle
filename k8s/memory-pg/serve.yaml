@@ -28,19 +28,41 @@ metadata:
     app: memory-pg
     component: serve
 spec:
-  replicas: 1
+  replicas: 2
   selector:
     matchLabels:
       app: memory-pg
       component: serve
   strategy:
-    type: Recreate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    type: RollingUpdate
   template:
     metadata:
       labels:
         app: memory-pg
         component: serve
     spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values:
+                      - dl380-proxmox
+      topologySpreadConstraints:
+        - labelSelector:
+            matchLabels:
+              app: memory-pg
+              component: serve
+          maxSkew: 1
+          minDomains: 2
+          nodeAffinityPolicy: Honor
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
       securityContext:
         seccompProfile:
           type: Unconfined
@@ -73,9 +95,13 @@ spec:
         - effect: NoSchedule
           key: node-role.kubernetes.io/control-plane
           operator: Exists
+      volumes:
+        - name: socket-guard
+          configMap:
+            name: memory-pg-socket-guard
       containers:
         - name: serve
-          image: 192.168.3.207:5003/memory-pg-embed-worker:p13-rerankbatch-e66f10fd
+          image: 192.168.3.207:5003/memory-pg-embed-worker:observations-ebc644f4@sha256:232c2472d0534a411936b288cb4458ba68cd04be356a5c3d31be28551b55039d
           imagePullPolicy: IfNotPresent
           command: ["node", "bin/serve.mjs"]
           env:
@@ -90,12 +116,18 @@ spec:
             # Sovereign bge-m3 embedder — same endpoint the embed-worker uses, so
             # query embeddings match the stored ones (same model_version).
             - name: BEAGLE_TEI_EMBED_URL
-              value: http://beagle-sovereign-embeddings.beagle.svc.cluster.local:80/embed
+              value: http://tei.tei-embeddings.svc.cluster.local:8080/embed
             # On-cluster cross-encoder reranker — GPU (bge-reranker-v2-m3 on TEI/
             # FlashBert, r740 A5000). ~150x faster than the CPU reranker: it was the
             # dominant /query latency (~1.2s/doc, ~30s pool → hangs). See reranker-gpu.yaml.
             - name: MEMORY_PG_RERANK_URL
-              value: http://reranker-gpu.beagle.svc.cluster.local:80
+              value: http://reranker-gpu.beagle.svc.cluster.local
+            - name: NODE_OPTIONS
+              value: "--require /etc/memory-pg-guard/keepalive.cjs"
+            - name: PGCONNECT_TIMEOUT
+              value: "10"
+            - name: PGOPTIONS
+              value: "-c statement_timeout=30000 -c idle_in_transaction_session_timeout=60000 -c tcp_keepalives_idle=30 -c tcp_keepalives_interval=10 -c tcp_keepalives_count=3"
             # Rerank input cap. With the GPU reranker the full first-stage pool is cheap,
             # so this is generous (the CPU path needed a tight cap to stay under timeout).
             - name: MEMORY_PG_RERANK_INPUT_CAP
@@ -136,6 +168,10 @@ spec:
                   name: memory-pg
                   key: QUERY_TOKEN
                   optional: true
+          volumeMounts:
+            - name: socket-guard
+              mountPath: /etc/memory-pg-guard
+              readOnly: true
           ports:
             - containerPort: 8091
               name: http

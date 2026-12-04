@@ -57,13 +57,15 @@ spec:
             - name: BEAGLE_TEI_EMBED_URL
               value: http://beagle-embed-gpu.beagle.svc.cluster.local/embed
             - name: GRAPH_BATCH
-              value: "2"
+              value: "1"
             - name: GRAPH_LLM_TIMEOUT_MS
-              value: "300000"
+              value: "600000"
             - name: GRAPH_TIER
               value: bulk
             - name: GRAPH_MAX_CHARS
               value: "18000"
+            - name: GRAPH_LLM_MAX_TOKENS
+              value: "2048"
             - name: NODE_OPTIONS
               value: "--require /etc/memory-pg-guard/keepalive.cjs"
             - name: PGCONNECT_TIMEOUT

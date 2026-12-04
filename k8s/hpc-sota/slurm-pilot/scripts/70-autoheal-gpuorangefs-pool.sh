@@ -41,7 +41,7 @@ else
   for node in "${NODES[@]}"; do
     echo "[gpuorangefs-pool-autoheal] checking ${node}"
     set +e
-    output="$(timeout 45 "${AUTOHEAL_BIN}" "${node}" 2>&1)"
+    output="$(timeout "${NODE_AUTOHEAL_TIMEOUT_SEC:-540}" "${AUTOHEAL_BIN}" "${node}" 2>&1)"
     rc=$?
     set -e
     printf '%s\n' "${output}"
@@ -64,11 +64,15 @@ else
       continue
     fi
 
-    if [[ "${rc}" -eq 2 ]]; then
+    if [[ "${rc}" -eq 2 || "${rc}" -eq 3 ]]; then
       NODE_STATUS["${node}"]="deferred"
       NODE_CODE["${node}"]=3
       deferred=$((deferred + 1))
-      echo "[gpuorangefs-pool-autoheal] ${node}: deferred because active jobs are still present"
+      if [[ "${rc}" -eq 3 ]]; then
+        echo "[gpuorangefs-pool-autoheal] ${node}: deferred due to transient control-plane probe error"
+      else
+        echo "[gpuorangefs-pool-autoheal] ${node}: deferred because repair is gated by active jobs or confirmation streak"
+      fi
       continue
     fi
 
