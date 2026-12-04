@@ -1,0 +1,39 @@
+# ProxyClass usada pelos proxies ts-* (ntfy, open-webui, router, tei, gpu-chat, ...).
+# 16/11/2026: fixada em r770-proxmox/dl380p-proxmox (antes 5860/r740 só no live,
+# e os pods velhos presos no t560). Demetrios: "Prende os serviços no r770/dl380p
+# e grava na fonte". Os tolerations cobrem os taints do r770 (pool/compute).
+apiVersion: tailscale.com/v1alpha1
+kind: ProxyClass
+metadata:
+  name: sounio-workspace-proxy
+spec:
+  statefulSet:
+    pod:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      - r770-proxmox
+                      - dl380p-proxmox
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 50
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      - r770-proxmox
+      tolerations:
+        - key: sounio.dev/pool
+          operator: Exists
+          effect: NoSchedule
+        - key: sounio.dev/compute
+          operator: Exists
+          effect: NoSchedule
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule

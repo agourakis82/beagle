@@ -1,0 +1,108 @@
+# Exportado do cluster em 26/10/2026 (sem fonte versionada encontrada). Secrets apenas por referência.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/name: cloudflared-beagle-mobile
+    app.kubernetes.io/part-of: project-cockpit
+  name: cloudflared-beagle-mobile
+  namespace: beagle
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 2
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cloudflared-beagle-mobile
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    type: RollingUpdate
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/restartedAt: '2026-08-11T18:25:29-03:00'
+      labels:
+        app.kubernetes.io/name: cloudflared-beagle-mobile
+        app.kubernetes.io/part-of: project-cockpit
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                - cloudflared-beagle-mobile
+            topologyKey: kubernetes.io/hostname
+      containers:
+      - args:
+        - tunnel
+        - --metrics
+        - 0.0.0.0:2000
+        - --protocol
+        - http2
+        - run
+        - --token
+        - $(TUNNEL_TOKEN)
+        env:
+        - name: TUNNEL_TOKEN
+          valueFrom:
+            secretKeyRef:
+              key: tunnel-token
+              name: cloudflared-beagle-mobile
+        image: cloudflare/cloudflared:2026.10.2
+        imagePullPolicy: Always
+        livenessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /ready
+            port: metrics
+            scheme: HTTP
+          initialDelaySeconds: 15
+          periodSeconds: 20
+          successThreshold: 1
+          timeoutSeconds: 3
+        name: cloudflared
+        ports:
+        - containerPort: 2000
+          name: metrics
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /ready
+            port: metrics
+            scheme: HTTP
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 3
+        resources:
+          limits:
+            cpu: 250m
+            memory: 256Mi
+          requests:
+            cpu: 50m
+            memory: 64Mi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+      tolerations:
+      - effect: NoSchedule
+        key: node-role.kubernetes.io/control-plane
+        operator: Exists
+      - effect: NoSchedule
+        key: sounio.dev/compute
+        operator: Equal
+        value: heavy
+      - effect: NoSchedule
+        key: sounio.dev/pool
+        operator: Equal
+        value: gpu-batch

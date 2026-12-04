@@ -17,7 +17,7 @@ spec:
   failedJobsHistoryLimit: 5
   jobTemplate:
     spec:
-      activeDeadlineSeconds: 120
+      activeDeadlineSeconds: 600
       template:
         spec:
           serviceAccountName: memory-pg-drift-check
@@ -28,6 +28,7 @@ spec:
           containers:
             - name: drift-check
               image: bitnami/kubectl:latest
+              imagePullPolicy: IfNotPresent  # Always hung on Docker Hub pulls > deadline (2026-10-24)
               command: ["/bin/sh", "-c"]
               args:
                 - |

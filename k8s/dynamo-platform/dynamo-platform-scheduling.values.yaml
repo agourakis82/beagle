@@ -1,0 +1,9 @@
+# Values extras do release Helm dynamo-system/dynamo-platform (chart dynamo-platform-1.0.1).
+# 16/11/2026: o controller-manager saiu do runtime-role=infra-control (só o t560,
+# cordoned) e foi fixado no dl380p-proxmox. Demetrios: "Prende os serviços no
+# r770/dl380p e grava na fonte". O release está em estado "failed" no Helm;
+# a mudança foi aplicada no Deployment com kubectl patch, sem helm upgrade.
+dynamo-operator:
+  controllerManager:
+    nodeSelector:
+      kubernetes.io/hostname: dl380p-proxmox

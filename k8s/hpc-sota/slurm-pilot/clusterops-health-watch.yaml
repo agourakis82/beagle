@@ -591,9 +591,10 @@ data:
         for host, wpod in sorted(running_workers_by_host.items()):
             chk_mount = kexec(wpod, "slurmd", [
                 "sh", "-c",
-                "grep -qE ' /orangefs/training (ceph|fuse\\.ceph-fuse) ' /proc/mounts && "
-                "timeout 5 stat -t /orangefs/training >/dev/null 2>&1 && echo MOUNTED || echo UNMOUNTED"
-            ], timeout=15)
+                "mcnt=$(awk '$2==\"/orangefs/training\" && ($3==\"ceph\" || $3==\"fuse.ceph-fuse\"){c++} END{print c+0}' /proc/mounts); "
+                "test \"$mcnt\" -eq 1 && "
+                "timeout 15 stat -t /orangefs/training >/dev/null 2>&1 && echo MOUNTED || echo UNMOUNTED"
+            ], timeout=25)
             mstate = chk_mount.stdout.strip() if chk_mount.returncode == 0 else "UNMOUNTED"
             if mstate != "MOUNTED":
                 has_sec = kexec(wpod, "slurmd", ["test", "-s", "/etc/ceph/slurm-training.secret"], timeout=10)
@@ -612,13 +613,16 @@ data:
                         )
                 heal_mount = kexec(wpod, "slurmd", [
                     "sh", "-c",
+                    "for _i in $(seq 1 128); do "
+                    "grep -qE ' /orangefs/training (ceph|fuse\\.ceph-fuse) ' /proc/mounts || break; "
+                    "umount -l /orangefs/training 2>/dev/null || break; done; "
                     "mkdir -p /orangefs/training && CK=$(tr -d '\\r\\n' < /etc/ceph/slurm-training.secret) && "
                     "(mount -t ceph 10.100.100.2:6789,10.100.100.4:6789,10.100.100.3:6789:/volumes/slurm/training/50385ce0-74ed-41d9-9563-36b88318683b /orangefs/training "
                     "-o \"rw,noatime,name=slurm-training,secret=${CK},acl\" 2>/dev/null || "
                     "ceph-fuse -o allow_other -m 10.100.100.2:6789,10.100.100.4:6789,10.100.100.3:6789 -r /volumes/slurm/training/50385ce0-74ed-41d9-9563-36b88318683b "
                     "--id=slurm-training --keyfile=/etc/ceph/slurm-training.secret /orangefs/training) && "
                     "grep -E ' /orangefs/training (ceph|fuse\\.ceph-fuse) ' /proc/mounts | awk '{print $3}' | head -n1"
-                ], timeout=30)
+                ], timeout=45)
                 mtype = heal_mount.stdout.strip() if heal_mount.returncode == 0 else "failed"
             else:
                 type_res = kexec(wpod, "slurmd", ["sh", "-c", "awk '$2==\"/orangefs/training\"{t=$3} END{if(t) print t}' /proc/mounts"], timeout=10)

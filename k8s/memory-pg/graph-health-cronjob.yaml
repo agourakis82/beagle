@@ -29,15 +29,17 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 0
-      activeDeadlineSeconds: 300
+      activeDeadlineSeconds: 600
       template:
         spec:
           restartPolicy: Never
           # Só o t560 alcança o memory-pg no Spark. Sem isto o Job cairia em
           # r740/r770 com EHOSTUNREACH e falharia por rota — um alarme que só
           # sabe gritar "não consegui olhar" é ruído, não vigilância.
+          # 2026-11-16: t560 cordoned (hardware instavel); movido para o dl380p com ok do Demetrios.
+          # Rede medida: dl380p alcanca 10.100.100.59:5433 (TCP) e os Services internos.
           nodeSelector:
-            kubernetes.io/hostname: t560-proxmox
+            kubernetes.io/hostname: dl380p-proxmox
           tolerations:
             - key: sounio.dev/pool
               operator: Equal

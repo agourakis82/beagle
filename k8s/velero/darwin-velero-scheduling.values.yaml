@@ -1,0 +1,8 @@
+# Values extras do release Helm velero/darwin-velero (chart velero-12.0.0).
+# 16/11/2026: o servidor velero saiu do runtime-role=infra-control (só o t560,
+# cordoned) e foi fixado no dl380p-proxmox. Demetrios: "Prende os serviços no
+# r770/dl380p e grava na fonte". Usar junto com os values atuais:
+#   helm -n velero upgrade darwin-velero <chart> --reuse-values -f <este arquivo>
+# Obs.: nodeAgent.nodeSelector (DaemonSet) não foi alterado.
+nodeSelector:
+  kubernetes.io/hostname: dl380p-proxmox

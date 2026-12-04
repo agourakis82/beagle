@@ -14,8 +14,11 @@ spec:
     metadata:
       labels: { app: platform-bridge }
     spec:
-      nodeName: t560-proxmox
+      # 2026-11-23: nodeName -> nodeSelector (nodeName bypassed the scheduler and looped
+      # ~4.7k Evicted pods under DiskPressure). Tolerates the cordon (t560 stays cordoned).
+      nodeSelector: { kubernetes.io/hostname: t560-proxmox }
       tolerations:
+        - { key: node.kubernetes.io/unschedulable, effect: NoSchedule, operator: Exists }
         - { key: node-role.kubernetes.io/control-plane, effect: NoSchedule, operator: Exists }
         - { key: sounio.dev/compute, effect: NoSchedule, operator: Equal, value: heavy }
         - { key: sounio.dev/pool, effect: NoSchedule, operator: Equal, value: gpu-batch }

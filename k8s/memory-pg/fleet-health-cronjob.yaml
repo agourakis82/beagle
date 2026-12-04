@@ -31,8 +31,10 @@ spec:
           restartPolicy: Never
           # O roteador só é alcançável de dentro do cluster, e o t560 é o nó que enxerga
           # tanto o roteador quanto o Spark. Ver a nota sobre rede entre nós.
+          # 2026-11-16: t560 cordoned (hardware instavel); movido para o dl380p com ok do Demetrios.
+          # Rede medida: dl380p alcanca 10.100.100.59:5433 (TCP) e os Services internos.
           nodeSelector:
-            kubernetes.io/hostname: t560-proxmox
+            kubernetes.io/hostname: dl380p-proxmox
           tolerations:
             - { key: sounio.dev/pool, operator: Equal, value: gpu-batch, effect: NoSchedule }
             - { key: sounio.dev/compute, operator: Equal, value: heavy, effect: NoSchedule }

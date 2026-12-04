@@ -1,3 +1,4 @@
+# LEGADO (26/10/2026): o deployment cloudflared deste arquivo não existe no cluster; NÃO aplicar sem revisar. Túneis ativos: cloudflare-mcp-public.yaml e k8s/cloudflared/.
 # Cloudflare Configuration for agourakis.com
 # BEAGLE Production DNS and Edge Services
 
@@ -124,6 +125,11 @@ metadata:
   namespace: cloudflare-system
 spec:
   replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   selector:
     matchLabels:
       app: cloudflared
@@ -141,7 +147,7 @@ spec:
         operator: Exists
       containers:
       - name: cloudflared
-        image: cloudflare/cloudflared:2024.1.0
+        image: cloudflare/cloudflared:2026.10.2
         args:
         - tunnel
         - --config

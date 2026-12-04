@@ -29,7 +29,7 @@ spec:
   failedJobsHistoryLimit: 5
   jobTemplate:
     spec:
-      activeDeadlineSeconds: 300
+      activeDeadlineSeconds: 600
       # Um companion mudo é alerta determinístico, não falha transitória de execução.
       # Não crie pods falhos redundantes até o deadline expirar.
       backoffLimit: 0

@@ -34,8 +34,10 @@ spec:
           # beagle-pg no cluster. Só o t560 alcança o Spark — de r740/r770 dá
           # EHOSTUNREACH, e o job ficaria num laço inútil. O nó é declarado, não
           # deixado à sorte do escalonador.
+          # 2026-11-16: t560 cordoned (hardware instavel); movido para o dl380p com ok do Demetrios.
+          # Rede medida: dl380p alcanca 10.100.100.59:5433 (TCP) e os Services internos.
           nodeSelector:
-            kubernetes.io/hostname: t560-proxmox
+            kubernetes.io/hostname: dl380p-proxmox
           tolerations:
             - key: sounio.dev/pool
               operator: Equal

@@ -1,9 +1,3 @@
-# memory-pg durable backups. The live DB is a single Docker container on the DGX Spark (.24) —
-# irreplaceable data on a single node. This CronJob pg_dumps it HOURLY to t560's /data (1.4TB,
-# a SEPARATE physical node, so a Spark/disk death does not take the backups too), with tiered
-# retention, and self-verifies each dump is restorable-shaped (pg_restore --list). The community
-# ParadeDB standby cannot replay pg_search WAL, so these dumps are currently the recoverable
-# second-node copy. See project_memory_pg_wal_stall_20260713.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -12,56 +6,131 @@ metadata:
   labels:
     app: memory-pg
 spec:
-  schedule: "17 * * * *"          # hourly at :17 (offset from the drift/health checks)
+  schedule: "17 * * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 2
   failedJobsHistoryLimit: 5
+  suspend: false
   jobTemplate:
     spec:
-      # The store outgrew the original 15-minute budget in July 2026. Keep the
-      # deadline below the hourly schedule while allowing a full verified dump.
       activeDeadlineSeconds: 3600
       backoffLimit: 1
       template:
+        metadata:
+          labels:
+            app: beagle-direct-pg-backup
         spec:
+          automountServiceAccountToken: false
+          dnsPolicy: ClusterFirst
           restartPolicy: Never
-          nodeName: t560-proxmox           # pin to t560 so the hostPath /data is the local 1.4TB volume
-          tolerations:
-            - { effect: NoSchedule, key: node-role.kubernetes.io/control-plane, operator: Exists }
-            - { effect: NoSchedule, key: sounio.dev/compute, operator: Equal, value: heavy }
-            - { effect: NoSchedule, key: sounio.dev/pool, operator: Equal, value: gpu-batch }
           securityContext:
-            seccompProfile: { type: Unconfined }
+            fsGroup: 70
+            runAsGroup: 70
+            runAsNonRoot: true
+            runAsUser: 70
+            seccompProfile:
+              type: RuntimeDefault
+          terminationGracePeriodSeconds: 30
+          affinity:
+            nodeAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  preference:
+                    matchExpressions:
+                      - key: kubernetes.io/hostname
+                        operator: In
+                        values:
+                          - dl380p-proxmox
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - key: kubernetes.io/hostname
+                        operator: In
+                        values:
+                          - dl380p-proxmox
+                          - r740-proxmox
+                          - 5860-proxmox
           containers:
             - name: backup
               image: postgres:16-alpine
-              env:
-                - name: DATABASE_URL
-                  valueFrom: { secretKeyRef: { name: memory-pg, key: DATABASE_URL } }
-              volumeMounts:
-                - { name: backups, mountPath: /backups }
-              command: ["/bin/sh", "-c"]
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/sh", "-ec"]
               args:
                 - |
-                  set -eu
-                  cd /backups
-                  TS=$(date -u +%Y%m%dT%H%M%SZ)
-                  TMP="memory-$TS.fc.partial"; OUT="memory-$TS.fc"
-                  echo "dumping memory-pg -> /backups/$OUT"
-                  # dump to a .partial then atomic-rename, so a crashed job never leaves a half file
-                  # that looks like a good backup.
-                  pg_dump "$DATABASE_URL" -Fc -Z 3 -f "$TMP"
-                  pg_restore --list "$TMP" > /dev/null      # verify the archive TOC is readable (restorable-shaped)
-                  mv "$TMP" "$OUT"
-                  echo "OK: $OUT ($(du -h "$OUT" | cut -f1)) verified restorable-shaped"
-                  # Retention: keep the newest 168 (7 days at hourly). Count-based = robust, no date
-                  # parsing. These are the point-in-time / both-nodes-down recovery net.
-                  rm -f memory-*.fc.partial 2>/dev/null || true
-                  ls -1t memory-*.fc | tail -n +169 | while read old; do rm -f "$old"; done
-                  echo "backups on t560:/data/memory-pg-backups (newest first):"; ls -1t memory-*.fc | head -4
-                  echo "total kept: $(ls -1 memory-*.fc | wc -l)  disk:"; df -h /backups | tail -1
+                  case "$DATABASE_URL" in
+                    postgresql://*@10.100.100.59:5433/memory)
+                      DATABASE_URL="${DATABASE_URL%@10.100.100.59:5433/memory}@pireus-pg-relocation.beagle.svc.cluster.local:5432/memory"
+                      ;;
+                    *)
+                      printf '%s\n' 'BACKUP_DIRECT_UNEXPECTED_SOURCE_DSN' >&2
+                      exit 1
+                      ;;
+                  esac
+                  export PGCONNECT_TIMEOUT=8 PGAPPNAME=memory-pg-backup-direct
+                  connection=$(psql "$DATABASE_URL" -XAt -v ON_ERROR_STOP=1 <<'SQL'
+                  SELECT host(inet_client_addr()) || ' ' || host(inet_server_addr())
+                  WHERE current_database()='memory' AND current_user='memory' AND NOT pg_is_in_recovery();
+                  SQL
+                  )
+                  case "$connection" in
+                    "$POD_IP "*) printf 'BACKUP_DIRECT_READY peer_and_server=%s\n' "$connection" ;;
+                    *) printf '%s\n' 'BACKUP_DIRECT unexpected backend or source IP' >&2; exit 1 ;;
+                  esac
+
+                  umask 077
+                  cd /archive
+                  file=memory-$(date -u +%Y%m%dT%H%M%SZ).fc
+                  test ! -e "$file"
+                  printf 'BACKUP_STARTED node=%s file=%s\n' "$NODE_NAME" "$file"
+                  pg_dump "$DATABASE_URL" --lock-wait-timeout=15s -Fc -Z 3 -f "$file.partial"
+                  pg_restore --list "$file.partial" > /tmp/toc
+                  for table in records chunks embeddings; do
+                    grep -Eq "TABLE DATA public $table " /tmp/toc
+                  done
+                  hash=$(sha256sum "$file.partial")
+                  printf '%s  %s\n' "${hash%% *}" "$file" > "$file.sha256.partial"
+                  sync "$file.partial" "$file.sha256.partial"
+                  mv "$file.partial" "$file"
+                  mv "$file.sha256.partial" "$file.sha256"
+                  sha256sum -c "$file.sha256"
+                  stat -c 'BACKUP_PUBLISHED bytes=%s mode=%a file=%n' "$file"
+
+                  ls -1t memory-*.fc | tail -n +4 | while IFS= read -r old; do
+                      unlink "$old"
+                      if test -f "$old.sha256"; then unlink "$old.sha256"; fi
+                  done
+              env:
+                - name: NODE_NAME
+                  valueFrom:
+                    fieldRef:
+                      apiVersion: v1
+                      fieldPath: spec.nodeName
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      key: DATABASE_URL
+                      name: memory-pg
+                - name: POD_IP
+                  valueFrom:
+                    fieldRef:
+                      apiVersion: v1
+                      fieldPath: status.podIP
+              resources:
+                requests:
+                  cpu: 250m
+                  memory: 128Mi
+                limits:
+                  cpu: 2000m
+                  memory: 512Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                - name: backup-vault
+                  mountPath: /archive
           volumes:
-            - name: backups
-              hostPath:
-                path: /data/memory-pg-backups
-                type: DirectoryOrCreate
+            - name: backup-vault
+              persistentVolumeClaim:
+                claimName: memory-pg-backup-vault

@@ -19,13 +19,16 @@ spec:
   failedJobsHistoryLimit: 5
   jobTemplate:
     spec:
-      activeDeadlineSeconds: 120
+      activeDeadlineSeconds: 600
       # Silence is a deterministic alert, not a transient execution failure.
       # Do not create four redundant failed pods before the deadline expires.
       backoffLimit: 0
       template:
         spec:
           restartPolicy: Never
+          # 2026-11-16: t560 cordoned (hardware instavel); movido para o dl380p com ok do Demetrios.
+          nodeSelector:
+            kubernetes.io/hostname: dl380p-proxmox
           tolerations:
             - { effect: NoSchedule, key: sounio.dev/compute, operator: Equal, value: heavy }
             - { effect: NoSchedule, key: sounio.dev/pool, operator: Equal, value: gpu-batch }

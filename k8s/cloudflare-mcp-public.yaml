@@ -48,6 +48,12 @@ metadata:
     app.kubernetes.io/part-of: beagle
 spec:
   replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # required podAntiAffinity + 2 eligible nodes: surge pod would have no node
+      maxSurge: 0
+      maxUnavailable: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: cloudflared-mcp
@@ -57,6 +63,22 @@ spec:
         app.kubernetes.io/name: cloudflared-mcp
         app.kubernetes.io/part-of: beagle
     spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      - r740-proxmox
+                      - r770-proxmox
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: cloudflared-mcp
+              topologyKey: kubernetes.io/hostname
       tolerations:
         - effect: NoSchedule
           key: sounio.dev/compute
@@ -66,7 +88,7 @@ spec:
           operator: Exists
       containers:
         - name: cloudflared
-          image: cloudflare/cloudflared:2026.3.0
+          image: cloudflare/cloudflared:2026.10.2
           args:
             - tunnel
             - --config

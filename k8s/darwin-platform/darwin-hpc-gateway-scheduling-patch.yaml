@@ -1,0 +1,9 @@
+# Patch de agendamento do Deployment darwin-platform/darwin-hpc-gateway.
+# 16/11/2026: saiu do t560-proxmox (cordoned, disco/controlador instável).
+# Demetrios pediu: "Prende os serviços no r770/dl380p e grava na fonte".
+# Aplicar: kubectl -n darwin-platform patch deploy darwin-hpc-gateway --type=merge --patch-file <este arquivo>
+spec:
+  template:
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: dl380p-proxmox

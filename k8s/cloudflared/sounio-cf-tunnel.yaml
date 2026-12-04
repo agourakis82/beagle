@@ -1,0 +1,127 @@
+# Exportado do cluster em 26/10/2026 (sem fonte versionada encontrada). Secrets apenas por referência.
+apiVersion: v1
+data:
+  config.yml: "tunnel: b4e1b44c-80bf-479e-bf48-71e8c295788f\ncredentials-file: /etc/cloudflared/creds/credentials.json\n\
+    metrics: 0.0.0.0:2000\nno-autoupdate: true\ningress:\n  - hostname: ssh-sounio.agourakis.com\n\
+    \    # O Service COMUM do pod (nao o de classe tailscale que serve o SSH no tailnet).\n\
+    \    service: ssh://sounio-workspace-control.beagle.svc.cluster.local:2222\n \
+    \ - service: http_status:404\n"
+kind: ConfigMap
+metadata:
+  name: sounio-cf-tunnel-config
+  namespace: beagle
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/name: sounio-cf-tunnel
+  name: sounio-cf-tunnel
+  namespace: beagle
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 2
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sounio-cf-tunnel
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    type: RollingUpdate
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/restartedAt: '2026-10-06T00:14:17-03:00'
+      labels:
+        app.kubernetes.io/name: sounio-cf-tunnel
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: NotIn
+                values:
+                - t560-proxmox
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: sounio-cf-tunnel
+              topologyKey: kubernetes.io/hostname
+            weight: 100
+      automountServiceAccountToken: false
+      containers:
+      - args:
+        - tunnel
+        - --config
+        - /etc/cloudflared/config/config.yml
+        - run
+        image: cloudflare/cloudflared:2026.10.2
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /ready
+            port: metrics
+            scheme: HTTP
+          initialDelaySeconds: 10
+          periodSeconds: 15
+          successThreshold: 1
+          timeoutSeconds: 1
+        name: cloudflared
+        ports:
+        - containerPort: 2000
+          name: metrics
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /ready
+            port: metrics
+            scheme: HTTP
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 1
+        resources:
+          limits:
+            cpu: 200m
+            memory: 128Mi
+          requests:
+            cpu: 20m
+            memory: 32Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          runAsUser: 65532
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /etc/cloudflared/config
+          name: config
+          readOnly: true
+        - mountPath: /etc/cloudflared/creds
+          name: creds
+          readOnly: true
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - configMap:
+          defaultMode: 420
+          name: sounio-cf-tunnel-config
+        name: config
+      - name: creds
+        secret:
+          defaultMode: 420
+          secretName: sounio-cf-tunnel-creds

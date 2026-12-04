@@ -25,7 +25,7 @@ spec:
           type: Unconfined
       containers:
         - name: physiome-ingest
-          image: 192.168.3.207:5003/physiome:0.18.0-429df3ad
+          image: 192.168.3.207:5003/physiome@sha256:8e3e304913291f6fea27d40a9dd60f803a29ea1c30b2c641e0c79fe50f3832a0
           command: ["node", "bin/serve.mjs"]
           ports:
             - containerPort: 8090
@@ -155,7 +155,7 @@ spec:
             seccompProfile: { type: Unconfined }
           containers:
             - name: digest
-              image: 192.168.3.207:5003/physiome:0.18.0-429df3ad
+              image: 192.168.3.207:5003/physiome@sha256:5d773a2ac600f50aa67a9abe51d17a417c9b890f7bd3b5f26b641b56720f2237
               command: ["sh", "-c", "node bin/run-digest.mjs $(date -u +%F)"]
               env:
                 - name: PHYSIOME_PG_DSN
