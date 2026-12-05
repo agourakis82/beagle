@@ -47,7 +47,7 @@ spec:
           effect: NoSchedule
       containers:
         - name: epistemic-search
-          image: 192.168.3.207:5003/epistemic-search:v6
+          image: 192.168.3.207:5003/epistemic-search:v7
           imagePullPolicy: Always
           ports:
             - containerPort: 8800

@@ -442,7 +442,7 @@ items:
     controllerRef:
       name: slurm-pilot
       namespace: slurm-pilot
-    extraConf: Features=gpuorangefs,scratch,nvmescratch,gpu,k8s,l4,ada,vram24g,fabric_arista_roce Gres=gpu:l4:1 TmpDisk=150000 RealMemory=57344 MemSpecLimit=4096
+    extraConf: Features=gpuorangefs,scratch,nvmescratch,gpu,k8s,l4,ada,vram24g,fabric_arista_roce Gres=gpu:l4:1 TmpDisk=150000 RealMemory=73728 MemSpecLimit=4096
     logfile:
       image: docker.io/library/alpine:latest
       imagePullPolicy: IfNotPresent
@@ -464,7 +464,7 @@ items:
       resources:
         limits:
           cpu: '120'
-          memory: 62Gi
+          memory: 78Gi
         requests:
           cpu: '2'
           memory: 4Gi

@@ -23,7 +23,7 @@ spec:
           type: Unconfined
       containers:
         - name: gpu-chat
-          image: 192.168.3.207:5003/gpu-chat:759b0558-ui2
+          image: 192.168.3.207:5003/gpu-chat:e73ef11a
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8090
