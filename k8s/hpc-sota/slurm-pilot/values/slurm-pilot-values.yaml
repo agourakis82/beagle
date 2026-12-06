@@ -97,7 +97,7 @@ controller:
 
     PriorityType=priority/multifactor
 
-    PriorityWeightAge=100
+    PriorityWeightAge=1000
 
     PriorityWeightQOS=10000
 
@@ -121,9 +121,9 @@ controller:
 
     PartitionName=gpu-orangefs Nodes=gpuorangefs,gpuorangefs-multi Default=NO MaxTime=UNLIMITED OverSubscribe=NO DefMemPerCPU=4096 State=UP DenyAccounts=pireus-agent
 
-    PartitionName=cpu-ops Nodes=cpuops Default=NO MaxTime=UNLIMITED OverSubscribe=NO State=UP
+    PartitionName=cpu-ops Nodes=cpuops,dl380,dl380p,gpuorangefs-multi-r740-proxmox,gpuorangefs-r770-proxmox,gpuorangefs-5860-proxmox Default=NO MaxTime=UNLIMITED OverSubscribe=NO DefMemPerCPU=2048 DenyAccounts=pireus-agent State=UP
 
-    PartitionName=cpu-hpc Nodes=dl380,dl380p,gpuorangefs-multi-r740-proxmox Default=NO MaxTime=UNLIMITED State=UP OverSubscribe=NO DefMemPerCPU=2048 DenyAccounts=pireus-agent
+    PartitionName=cpu-hpc Nodes=dl380,dl380p,gpuorangefs-multi-r740-proxmox,gpuorangefs-r770-proxmox,gpuorangefs-5860-proxmox Default=NO MaxTime=UNLIMITED State=UP OverSubscribe=NO DefMemPerCPU=2048 DenyAccounts=pireus-agent
 
     PartitionName=fpga Nodes=dl380 Default=NO MaxTime=UNLIMITED State=UP DefMemPerCPU=4096 MaxMemPerNode=65536 OverSubscribe=NO
 
@@ -133,7 +133,7 @@ controller:
 
     PartitionName=spark-pair Nodes=gpuorangefs-multi-spark-8e54,gpuorangefs-multi-spark-3c59 Default=NO MaxTime=UNLIMITED State=UP OverSubscribe=NO DefMemPerCPU=4096 DenyAccounts=pireus-agent
 
-    SchedulerParameters=bf_continue,bf_window=43200,bf_resolution=600,bf_interval=30,bf_max_job_test=1000
+    SchedulerParameters=bf_continue,bf_window=43200,bf_resolution=120,bf_interval=5,bf_max_job_test=2000
 
     PrologEpilogTimeout=300
 

@@ -1,0 +1,83 @@
+# GitOps source of truth for ARC `sounio-ci` runner scale-set (namespace: arc-runners)
+# Upgraded via:
+#   helm upgrade sounio-ci oci://ghcr.io/actions/actions-runner-controller-charts/gha-runner-scale-set \
+#     --version 0.14.2 -n arc-runners -f /home/devsounio/beagle/k8s/hpc-sota/arc-runners/sounio-ci-values.yaml
+githubConfigUrl: https://github.com/Sounio-lang/sounio
+githubConfigSecret: sounio-ci-github-app
+runnerScaleSetName: sounio-ci
+minRunners: 1
+maxRunners: 6
+
+template:
+  spec:
+    automountServiceAccountToken: false
+    securityContext:
+      fsGroup: 1001
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: kubernetes.io/hostname
+                  operator: In
+                  values:
+                    - r770-proxmox
+                    - r740-proxmox
+                    - 5860-proxmox
+                    - dl380-proxmox
+                    - dl380p-proxmox
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            preference:
+              matchExpressions:
+                - key: kubernetes.io/hostname
+                  operator: In
+                  values:
+                    - r770-proxmox
+                    - r740-proxmox
+                    - 5860-proxmox
+          - weight: 50
+            preference:
+              matchExpressions:
+                - key: kubernetes.io/hostname
+                  operator: In
+                  values:
+                    - dl380-proxmox
+      podAntiAffinity:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  actions.github.com/scale-set-name: sounio-ci
+              topologyKey: kubernetes.io/hostname
+    tolerations:
+      - key: sounio.dev/pool
+        operator: Equal
+        value: gpu-batch
+        effect: NoSchedule
+      - key: sounio.dev/compute
+        operator: Equal
+        value: heavy
+        effect: NoSchedule
+    containers:
+      - name: runner
+        image: ghcr.io/actions/actions-runner@sha256:e5496277be5d09bc968b3d64911b74e219ac4a3f2edce956a3ecf9271bea1ef4
+        command: ["/home/runner/run.sh"]
+        env:
+          - name: SOUNIO_MADAROS_CACHE_SHARED
+            value: /cache/madaros
+        resources:
+          requests:
+            cpu: "2"
+            memory: 24Gi
+          limits:
+            cpu: "8"
+            memory: 72Gi
+        volumeMounts:
+          - name: madaros-cache
+            mountPath: /cache
+    volumes:
+      - name: madaros-cache
+        persistentVolumeClaim:
+          claimName: sounio-ci-cache

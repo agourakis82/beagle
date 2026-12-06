@@ -92,7 +92,7 @@ items:
     controllerRef:
       name: slurm-pilot
       namespace: slurm-pilot
-    extraConf: Features=dl380,fpga,u250,amdgpu,radeon,k8s,nvmescratch,fabric_arista_roce Gres=gpu:radeon:1,fpga:u250:1 RealMemory=96000 MemSpecLimit=4096 CoreSpecCount=16 TmpDisk=190000
+    extraConf: Features=dl380,fpga,u250,amdgpu,radeon,k8s,nvmescratch,fabric_arista_roce Gres=gpu:radeon:1,fpga:u250:1 TmpDisk=190000 Weight=15
     logfile:
       image: docker.io/library/alpine:latest
       imagePullPolicy: IfNotPresent
@@ -217,7 +217,7 @@ items:
     controllerRef:
       name: slurm-pilot
       namespace: slurm-pilot
-    extraConf: Features=dl380p,cpu,x86_64,k8s,scratch,fabric_arista_roce RealMemory=102400 MemSpecLimit=4096 CoreSpecCount=4 TmpDisk=80000
+    extraConf: Features=dl380p,cpu,x86_64,k8s,scratch,fabric_arista_roce TmpDisk=80000 Weight=25
     logfile:
       image: docker.io/library/alpine:latest
       imagePullPolicy: IfNotPresent
@@ -231,8 +231,8 @@ items:
       imagePullPolicy: IfNotPresent
       resources:
         limits:
-          cpu: '96'
-          memory: 116Gi
+          cpu: '88'
+          memory: 108Gi
         requests:
           cpu: '1'
           memory: 4Gi
@@ -297,7 +297,7 @@ items:
     controllerRef:
       name: slurm-pilot
       namespace: slurm-pilot
-    extraConf: Features=gpuorangefs,scratch,nvmescratch,gpu,k8s,rtx4000ada,ada,vram20g,fabric_arista_roce Gres=gpu:rtx4000ada:1 TmpDisk=300000 RealMemory=163840 MemSpecLimit=8192
+    extraConf: Features=gpuorangefs,scratch,nvmescratch,gpu,k8s,rtx4000ada,ada,vram20g,fabric_arista_roce Gres=gpu:rtx4000ada:1 TmpDisk=300000 Weight=10
     logfile:
       image: docker.io/library/alpine:latest
       imagePullPolicy: IfNotPresent
@@ -442,7 +442,7 @@ items:
     controllerRef:
       name: slurm-pilot
       namespace: slurm-pilot
-    extraConf: Features=gpuorangefs,scratch,nvmescratch,gpu,k8s,l4,ada,vram24g,fabric_arista_roce Gres=gpu:l4:1 TmpDisk=150000 RealMemory=73728 MemSpecLimit=4096
+    extraConf: Features=gpuorangefs,scratch,nvmescratch,gpu,k8s,l4,ada,vram24g,fabric_arista_roce Gres=gpu:l4:1 TmpDisk=150000 Weight=10
     logfile:
       image: docker.io/library/alpine:latest
       imagePullPolicy: IfNotPresent
@@ -464,7 +464,7 @@ items:
       resources:
         limits:
           cpu: '120'
-          memory: 78Gi
+          memory: 64Gi
         requests:
           cpu: '2'
           memory: 4Gi
@@ -612,7 +612,7 @@ items:
     controllerRef:
       name: slurm-pilot
       namespace: slurm-pilot
-    extraConf: Features=gpuorangefs-multi,nvmescratch,scratch,gpu,k8s,a5000,rtx8000,ampere,turing,vram24g,vram48g,vram72g,multigpu,fabric_arista_roce Gres=gpu:a5000:1,gpu:quadro_rtx_8000:1 RealMemory=307200 MemSpecLimit=8192 TmpDisk=500000
+    extraConf: Features=gpuorangefs-multi,nvmescratch,scratch,gpu,k8s,a5000,rtx8000,ampere,turing,vram24g,vram48g,vram72g,multigpu,fabric_arista_roce Gres=gpu:a5000:1,gpu:quadro_rtx_8000:1 TmpDisk=500000 Weight=10
     logfile:
       image: ghcr.io/slinkyproject/slurmd:25.11-ubuntu24.04
       imagePullPolicy: Always
@@ -634,7 +634,7 @@ items:
       resources:
         limits:
           cpu: '72'
-          memory: 320Gi
+          memory: 340Gi
         requests:
           cpu: '1'
           memory: 4Gi

@@ -40,11 +40,11 @@ kubectl -n "${NS}" exec "${LOGIN_TARGET}" -- bash -lc '
 
   # Canonical live QOS hierarchy synchronized with live-snapshot-20261127/qos-table.txt
   ensure_qos normal Priority=50 Preempt=serving PreemptMode=cluster
-  ensure_qos cpuops Priority=100 Preempt=serving PreemptMode=cluster MaxJobsPU=8 MaxTRESPerUser=cpu=256,mem=400G Flags=DenyOnLimit
+  ensure_qos cpuops Priority=100 Preempt=serving PreemptMode=cluster MaxJobsPU=32 MaxTRESPerUser=cpu=320,mem=640G Flags=DenyOnLimit
   ensure_qos gpuorangefs Priority=200 Preempt=serving PreemptMode=cluster MaxJobsPU=8 GrpTRES=gres/fpga=1,gres/gpu=6 MaxTRESPerUser=cpu=256,gres/fpga=1,gres/gpu=4,mem=512G Flags=DenyOnLimit
   ensure_qos burst Priority=300 Preempt=serving PreemptMode=cluster MaxJobsPU=4 GrpTRES=gres/fpga=1,gres/gpu=6 MaxTRESPerUser=cpu=256,gres/fpga=1,gres/gpu=4,mem=512G Flags=DenyOnLimit
-  ensure_qos long Priority=25 Preempt=serving PreemptMode=cluster MaxJobsPU=4 MaxTRESPerUser=cpu=256,mem=400G Flags=DenyOnLimit
-  ensure_qos selfcompile Priority=150 PreemptMode=cluster MaxTRESPerUser=cpu=256,mem=512G MaxWall=12:00:00 Flags=DenyOnLimit
+  ensure_qos long Priority=25 Preempt=serving PreemptMode=cluster MaxJobsPU=16 MaxTRESPerUser=cpu=320,mem=640G Flags=DenyOnLimit
+  ensure_qos selfcompile Priority=150 Preempt=serving PreemptMode=cluster MaxTRESPerUser=cpu=256,mem=512G MaxWall=12:00:00 Flags=DenyOnLimit
   ensure_qos serving Priority=5 PreemptMode=requeue
   ensure_qos pireus-agent Priority=0 PreemptMode=cluster MaxJobsPU=1 MaxSubmitPU=6 MaxWall=00:30:00 Flags=DenyOnLimit
 

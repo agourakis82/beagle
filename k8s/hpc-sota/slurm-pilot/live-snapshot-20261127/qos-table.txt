@@ -1,9 +1,9 @@
 Name|Priority|GraceTime|Preempt|PreemptMode|Flags|GrpTRES|MaxTRESPU|MaxJobsPU|MaxSubmitPU|MaxWall
 normal|50|00:00:00|serving|cluster||||||
-cpuops|100|00:00:00|serving|cluster|DenyOnLimit||cpu=256,mem=400G|8||
+cpuops|100|00:00:00|serving|cluster|DenyOnLimit||cpu=320,mem=640G|32||
 gpuorangefs|200|00:00:00|serving|cluster|DenyOnLimit|gres/fpga=1,gres/gpu=6|cpu=256,gres/fpga=1,gres/gpu=4,mem=512G|8||
 burst|300|00:00:00|serving|cluster|DenyOnLimit|gres/fpga=1,gres/gpu=6|cpu=256,gres/fpga=1,gres/gpu=4,mem=512G|4||
-long|25|00:00:00|serving|cluster|DenyOnLimit||cpu=256,mem=400G|4||
+long|25|00:00:00|serving|cluster|DenyOnLimit||cpu=320,mem=640G|16||
 serving|5|00:00:00||requeue||||||
 pireus-agent|0|00:00:00||cluster|DenyOnLimit|||1|6|00:30:00
-selfcompile|150|00:00:00||cluster|DenyOnLimit||cpu=256,mem=512G|||12:00:00
+selfcompile|150|00:00:00|serving|cluster|DenyOnLimit||cpu=256,mem=512G|||12:00:00
